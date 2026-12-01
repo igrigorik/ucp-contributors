@@ -62,10 +62,10 @@ bun install --frozen-lockfile
 bun run typecheck
 bun test
 for file in site/*.js; do node --check "$file"; done
-bun run build      # git-only acquire + derive + verify; derive validates the data files
+tests/check-pr.sh  # git-only build, verify, and stage against local fixture repositories
 ```
 
-`pre-commit run --all-files` runs type checking, unit tests, and JavaScript syntax checks (see [the hook configuration](../.pre-commit-config.yaml)). `bun run build` clones/fetches the measured repositories into `raw/`, so it needs network access. CI runs the same checks on every pull request.
+`pre-commit run --all-files` runs type checking, unit tests, and JavaScript syntax checks (see [the hook configuration](../.pre-commit-config.yaml)). After installing dependencies, the PR checks need no network. `tests/check-pr.sh` runs the normal git-only pipeline in a disposable directory, with the PR's curated data plus a fixture identity, a pinned `MAINTAINERS.md`, and only local git remotes. It never replaces your own acquisition. Use `bun run build` when you want to test against live repositories.
 
 ## Pipeline commands
 
@@ -85,7 +85,9 @@ Standalone `pull:*` commands are development tools, not complete acquisitions. C
 
 The [deployment workflow](../.github/workflows/deploy.yml) runs on pushes to `main`, daily at 06:17 UTC, and on demand. Set GitHub Pages to use **GitHub Actions** as its source. The job runs checks and the full build, then uploads `_site/`. A failure stops publication; it does not fall back to a partial or git-only site.
 
-The [PR workflow](../.github/workflows/pr.yml) tests the code and runs the git-only build. GitHub may disable scheduled workflows after 60 days without repository activity; check the workflow status if refreshes stop.
+The [PR workflow](../.github/workflows/pr.yml) tests against fixtures; deployment tests live upstream compatibility. If a refresh fails, inspect the failed Actions run and re-run deployment after correcting the cause. To pick up a CI fix on an older PR, update the PR branch from `main` rather than re-running its old workflow revision.
+
+For an independent monitor, run `bun scripts/check-freshness.ts` from another scheduler and alert on nonzero exit. It checks the published `acquisition.finishedAt` (not the latest commit date or build time), and fails if the snapshot is at least 48 hours old or cannot be verified. This also detects a stopped cron or an unreadable site. GitHub may disable schedules after 60 days without repository activity; a watchdog in the same repo cannot reliably detect that.
 
 ## Governance corrections
 
