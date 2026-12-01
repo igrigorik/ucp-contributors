@@ -21,6 +21,8 @@ export class RosterError extends Error {}
 const cellsOf = (line: string): string[] =>
   line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
+const alignment = (cells: string[]) => cells.every((cell) => /^:?-+:?$/.test(cell));
+
 /**
  * Parse every `| Name | Company |` table under a `##` heading.
  *
@@ -84,7 +86,14 @@ export function parseRoster(text: string): Pick<RawCouncil, "councils" | "seats"
     const cells = cellsOf(line);
     if (state === "none") {
       if (cells.length !== 2 || cells[0] !== "Name" || cells[1] !== "Company") {
-        throw new RosterError(`${at}: unrecognized table header ${line}`);
+        // A pipe alone is punctuation, including in working-group list items.
+        // A delimiter row is evidence of a table: never skip a renamed header
+        // (or an orphan delimiter) and quietly drop a whole council.
+        const next = lines[i + 1];
+        if (alignment(cells) || (next?.includes("|") && alignment(cellsOf(next)))) {
+          throw new RosterError(`${at}: unrecognized table header ${line}`);
+        }
+        return;
       }
       if (council === null) throw new RosterError(`${at}: roster table outside a "##" heading`);
       if (!councils.includes(council)) councils.push(council);
@@ -93,7 +102,7 @@ export function parseRoster(text: string): Pick<RawCouncil, "councils" | "seats"
       return;
     }
     if (state === "align") {
-      if (cells.length !== 2 || !cells.every((c) => /^:?-+:?$/.test(c))) {
+      if (cells.length !== 2 || !alignment(cells)) {
         throw new RosterError(`${at}: expected the table alignment row, got ${line}`);
       }
       state = "rows";

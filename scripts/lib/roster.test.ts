@@ -40,6 +40,30 @@ test("parser records headings and named seats; vacancies are skipped, not people
     { name: "Ilya Grigorik", company: "Shopify", council: "Payments Tech Council", marked: true });
 });
 
+// Pinned upstream input: Universal-Commerce-Protocol/.github@e91096087b27727cc6ef3c8b797d680dcada2c49.
+// November 13: a pipe-separated bullet in the new DWG section stopped every refresh.
+const incident = await Bun.file(new URL("../../tests/fixtures/MAINTAINERS.md", import.meta.url)).text();
+
+test("the working-group list changes no council or seat", () => {
+  const before = incident.split("## Domain Working Groups")[0]!;
+  expect(before).not.toBe(incident);
+  const roster = parseRoster(incident);
+  expect(roster).toEqual(parseRoster(before));
+  expect(roster.councils).toHaveLength(5);
+  expect(roster.seats).toHaveLength(57);
+});
+
+test("look past pipe prose, but reject a header change or truncation in a later table", () => {
+  const next = table("New Council", ["Ada | Acme"]);
+  const intro = "## Notes\n\nEither A | B works.\n\n";
+  expect(parseRoster(incident + intro + next).councils.at(-1)).toBe("New Council");
+  expect(() => parseRoster(incident + intro + next.replace("| Name | Company |", "Member | Employer")))
+    .toThrow(/unrecognized table header/);
+  expect(() => parseRoster(incident + intro + next.replace("| :--- | :------ |", "")))
+    .toThrow(/alignment row/);
+  expect(() => parseRoster(intro)).toThrow(/no roster tables/);
+});
+
 test("parser rejects malformed recognized tables instead of dropping rows", () => {
   const bad = (rows: string[]) => () => parseRoster(table("X Council", rows));
   expect(bad(["| Ada | Acme | extra |"])).toThrow(/malformed roster row/);

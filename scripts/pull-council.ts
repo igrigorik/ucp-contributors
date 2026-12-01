@@ -52,8 +52,8 @@ const head = git(["rev-parse", "HEAD"], dir).trim();
 const at = git(["log", "-1", "--format=%aI", "HEAD"], dir).trim();
 const md = git(["show", `HEAD:${FILE}`], dir);
 
-// Throws on any row, table or heading it does not recognize, including a parse
-// that yields no seats: a dropped row is a person missing from a public roster.
+// Ignore surrounding prose, not malformed tables: a dropped row is a person
+// missing from a public roster. Explicit vacancies are valid; no tables is not.
 const { councils, seats } = parseRoster(md);
 
 // `source` is recorded so a reader can check the roster against the exact commit

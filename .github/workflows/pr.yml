@@ -24,10 +24,7 @@ jobs:
       # enforced at runtime by `verify`, not by the type checker.
       - run: bun run typecheck
       - run: bun test
-      - run: node --check site/*.js
-      # Git-only acquisition, then derive (which validates the hand-edited data
-      # files) and verify (which recounts the artifact against raw/ and checks
-      # nothing internal reaches a public page). No token, no GitHub overlay:
-      # overlay code is covered by `bun test` only.
-      - run: bun run build
-      - run: bun run stage
+      - run: for file in site/*.js; do node --check "$file" || exit 1; done
+      # Same derive/verify/stage gate, using local fixture git remotes. Live
+      # upstream compatibility belongs to deploy.yml, not a contributor's PR.
+      - run: tests/check-pr.sh

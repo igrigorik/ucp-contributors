@@ -15,7 +15,7 @@ The page displays Governance, Shopping, Payments, Lodging, then Food, followed b
 
 Open seats are not people and are not listed. A heading whose every seat is open is still shown, with no names. The page makes no claims about charters, lifecycle, approvals, chairs, nominations, or working groups.
 
-A new seat, a new heading, a removal, or a changed company appears on the next refresh with no change to this repository. A table the parser recognizes but cannot read fails the refresh instead of dropping rows.
+A new seat, a new heading, a removal, or a changed company appears on the next refresh with no change to this repository. Pipes in lists and prose do not start a roster. A `Name | Company` header must have a valid table beneath it; a different header followed by a table alignment row also fails the refresh for inspection. Neither case is silently treated as a council with no seats.
 
 ## Identity
 
