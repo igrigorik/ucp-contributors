@@ -289,7 +289,8 @@ export function heartbeat(input: HeartbeatInput) {
      * "what counts as withdrawn" is exactly the shape of bug this codebase keeps
      * finding: one rule honoured at one site and skipped at the adjacent one.
      */
-    const gaveUp = outcomeOf(it) === "withdrawn";
+    const outcome = outcomeOf(it);
+    const gaveUp = outcome === "withdrawn";
     if (gaveUp) withdrawn[isPr ? "pr" : "issue"]++;
     /**
      * Ended without merging and without a word, and not by the author's own hand.
@@ -363,7 +364,7 @@ export function heartbeat(input: HeartbeatInput) {
     rows.push({
       k: it.kind, r: it.repo, n: it.number, t: it.title,
       a: slugOf(it.author), o: authorOrg,
-      d: it.at, ...(it.endedAt ? { e: it.endedAt } : {}), s: it.state,
+      d: it.at, ...(it.endedAt ? { e: it.endedAt } : {}), s: outcome,
       ...(f ? { f } : {}), ...(quiet ? { z: 1 as const } : {}),
       ...(isPr && firstPr.get(personOf(it.author)) === it.at ? { c: 1 as const } : {}),
     });

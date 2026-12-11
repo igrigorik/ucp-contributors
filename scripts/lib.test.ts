@@ -542,6 +542,9 @@ test("a pull request its own author closed is not the project declining it", () 
   // goes to check whether one repo is carrying the whole figure.
   expect(r.byRepo[0]?.withdrawn).toBe(1);
   expect(r.byRepo[0]?.toDecline.n).toBe(1);
+  // Item rows carry the same outcome as the summary, not GitHub's raw closed state.
+  expect(r.items.find((i) => i.n === 1)?.s).toBe("withdrawn");
+  expect(r.items.find((i) => i.n === 2)?.s).toBe("declined");
 });
 
 test("an unknown closer stays a verdict rather than being called noise", () => {
@@ -764,6 +767,10 @@ test("a self-closed item is withdrawn, and someone else closing it is a verdict"
     .toBe("withdrawn");
   expect(outcomeOf({ ...base, kind: "issue", author: "ada", state: "closed", closedBy: "grace" } as Item))
     .toBe("closed");
+  // Authorless items stay verdicts even when `closedBy` is also absent.
+  expect(outcomeOf({ ...base, author: null, state: "declined" } as Item)).toBe("declined");
+  expect(outcomeOf({ ...base, author: undefined as unknown as null, state: "declined" } as Item))
+    .toBe("declined");
 });
 
 // -------------------------------------------------------- review.byOrg

@@ -40,9 +40,9 @@ export const decided = (it: Item) => it.state === "declined" || it.state === "cl
  * An absent `closedBy` keeps the item as `declined`, which is the conservative
  * direction: an unknown closer stays a real verdict rather than being moved into a
  * bucket the acceptance rate ignores, which would quietly improve the project's
- * own numbers. No guard is needed for that comparison -- an undefined closer
- * cannot equal a non-empty author -- and every consumer drops authorless items
- * before reaching this.
+ * own numbers. Guarding `it.author` keeps authorless items (which `items.json`
+ * retains even though aggregate tables skip them) from ever matching an absent
+ * closer.
  */
 export const outcomeOf = (it: Item): string =>
-  decided(it) && it.closedBy === it.author ? "withdrawn" : it.state;
+  decided(it) && Boolean(it.author) && it.closedBy === it.author ? "withdrawn" : it.state;

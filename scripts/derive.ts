@@ -672,7 +672,7 @@ if (github && branches) {
     const authorPid = item.author ? (byLogin.get(item.author.toLowerCase()) ?? `login:${item.author}`) : null;
     const row: Record<string, unknown> = {
       k: item.kind,
-      s: item.state,
+      s: outcomeOf(item),
       a: authorPid ? (slugOf.get(authorPid) ?? authorPid) : null,
       t: item.at.slice(0, 10),
     };

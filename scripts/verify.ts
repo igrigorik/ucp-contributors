@@ -925,6 +925,39 @@ if (mode === "full" && existsSync(p("raw/profiles.json"))) {
   console.warn("verify: raw/profiles.json absent — skipped the profile-company agreement check");
 }
 
+// Per-item outcome rows must apply the same `outcomeOf` withdrawal split as the
+// aggregate tables and heartbeat summary — writing raw `item.state` makes item
+// pages label self-closed PRs as `declined` while profiles count them `withdrawn`.
+if (mode === "full" && existsSync(p("raw/items.json"))) {
+  const rawItems = read<Record<string, Item>>("raw/items.json");
+  if (existsSync(p("site/data/items.json"))) {
+    const shipped = read<Record<string, { s: string }>>("site/data/items.json");
+    const bad = Object.entries(rawItems).filter(([k, raw]) => shipped[k]?.s !== outcomeOf(raw));
+    check(bad.length === 0,
+      `${bad.length} site/data/items.json row(s) disagree with outcomeOf(raw) ` +
+        `(e.g. ${bad.slice(0, 5).map(([k]) => k).join(", ")})`);
+  }
+  if (existsSync(p("site/data/heartbeat.json"))) {
+    const hb = read<{
+      pr: { withdrawn: number };
+      issue: { withdrawn: number };
+      items: { k: string; r: string; n: number; s: string }[];
+    }>("site/data/heartbeat.json");
+    const bad = hb.items.filter((row) => {
+      const raw = rawItems[`${row.r}#${row.n}`];
+      return !raw || row.s !== outcomeOf(raw);
+    });
+    check(bad.length === 0,
+      `${bad.length} site/data/heartbeat.json item row(s) disagree with outcomeOf(raw) ` +
+        `(e.g. ${bad.slice(0, 5).map((r) => `${r.r}#${r.n}`).join(", ")})`);
+    const prWithdrawn = hb.items.filter((r) => r.k === "pr" && r.s === "withdrawn").length;
+    const issueWithdrawn = hb.items.filter((r) => r.k === "issue" && r.s === "withdrawn").length;
+    check(prWithdrawn === hb.pr.withdrawn && issueWithdrawn === hb.issue.withdrawn,
+      `heartbeat.json items[] withdrawn counts (pr=${prWithdrawn}, issue=${issueWithdrawn}) ` +
+        `!= summary (pr=${hb.pr.withdrawn}, issue=${hb.issue.withdrawn})`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 if (fails.length) {
   console.error(`verify: ${fails.length} FAILED`);
