@@ -216,6 +216,9 @@ export type BranchCommit = {
    * compares content, because both operations rewrite the sha.
    */
   replay?: boolean;
+  /** Non-replay address absent from raw/logins.json: exact GitHub commit
+   * author, or null when there was no linked account. Never the committer. */
+  account?: { id: string; login: string } | null;
 };
 
 export type BranchDest = "main" | "component" | "sidebranch" | "unreachable";

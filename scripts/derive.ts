@@ -73,7 +73,7 @@ if (github && branches) {
 
 const knownOrgs = new Set(Object.keys(orgs));
 for (const [slug, c] of Object.entries(contributors)) validateSpans(slug, c, knownOrgs);
-const { byLogin, loginOf, pidOf, personOfEmail } = identities(contributors, github);
+const { byLogin, loginOf, pidOf, personOfEmail, branchPeople } = identities(contributors, github);
 
 const FIELDS: Field[] = [...GIT_FIELDS, ...(github ? GH_FIELDS : [])];
 type Metrics = Record<Field, number>;
@@ -326,8 +326,9 @@ for (const item of Object.values(github?.items ?? {})) {
 // Wait until every participant is known. A private branch address alone
 // should not create a public profile. Separate missing Git evidence from an
 // editor whose address is not linked to any measured participant.
+const editor = branchPeople(branches ?? [], buckets.person.keys());
 const landed = receipts(commits, branches ?? [], (email) => {
-  const pid = personOfEmail(email);
+  const pid = editor(email);
   return buckets.person.has(pid) || resolve(pid) ? pid : undefined;
 });
 const byItem = new Map<string, Receipt>();
@@ -623,7 +624,7 @@ if (github && branches) {
   // overlay activity is shown under a public `branch-<digest>` key and a label,
   // and adds nothing to any population or total.
   const authorSrc: AuthorSources = {
-    personOfEmail, loginOf,
+    personOfEmail: editor, loginOf,
     published: (pid) => slugOf.get(pid),
   };
   // Git author names on branch commits, voted per identity, for labels only;

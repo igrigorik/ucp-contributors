@@ -16,7 +16,7 @@ Who contributes to the [Universal Commerce Protocol](https://github.com/Universa
 | **Lines + / −** | Text lines added and removed in counted commits, including generated files. Replacing one line counts once on each side. On a traced PR, credit follows the last branch edit that landed, through nested squashes. |
 | **Files touched** | File changes in counted commits, credited to the commit author. Not unique files. |
 
-A PR detail page (`#/pr/ucp/602`, for example) shows **Edits at landing** and, separately, cumulative branch activity. Only the final diff enters project totals. Unresolved edits and edits by writers without a linked profile remain in those totals without being assigned to a person or organization. Non-PR commits and Git-only builds use the Git author. These figures describe changes when they landed, not text still present today.
+A PR detail page (`#/pr/ucp/602`, for example) shows **Edits at landing** and, separately, cumulative branch activity. Only the final diff enters project totals. GitHub’s commit-author records can link otherwise unknown branch addresses to existing contributors. Unresolved edits and edits by writers without a linked profile remain in those totals without being assigned to a person or organization. Non-PR commits and Git-only builds use the Git author. These figures describe changes when they landed, not text still present today.
 
 Activity is not adoption: proposals and comments count before anything lands. Reviews and discussions matter, but volume alone does not establish their value. Heartbeat counts replies from other, non-bot participants; its waiting times are measured from the data snapshot, not the reader's clock.
 

@@ -61,15 +61,16 @@ const outputs = (layer: Layer) => {
   return o;
 };
 
+const branchInputs = () => ({
+  items: hashFile(root, "raw/items.json")!, logins: hashFile(root, "raw/logins.json")!, heads: heads(),
+});
 const layers: Manifest["layers"] = {};
 console.log(`acquire: run ${runId}, mode ${mode}`);
 
 for (const layer of MODE_LAYERS[mode]) {
   // Captured before the step so the record states what the walk was GIVEN; it is
   // re-read after, and any drift during the step is a concurrent writer.
-  const before = layer === "branches"
-    ? { items: hashFile(root, "raw/items.json"), heads: heads() }
-    : null;
+  const before = layer === "branches" ? branchInputs() : null;
 
   console.log(`\n── ${layer} (${SCRIPT[layer]})`);
   const layerStart = new Date().toISOString();
@@ -80,9 +81,8 @@ for (const layer of MODE_LAYERS[mode]) {
   const rec: LayerRecord = { runId, startedAt: layerStart, finishedAt: layerEnd, outputs: outputs(layer) };
   if (layer === "git") rec.heads = heads();
   if (layer === "branches") {
-    const after = { items: hashFile(root, "raw/items.json"), heads: heads() };
-    if (JSON.stringify(after) !== JSON.stringify(before)) die("items.json or a mirror head changed during the branch walk");
-    rec.dependencies = { items: before!.items!, heads: before!.heads };
+    if (JSON.stringify(branchInputs()) !== JSON.stringify(before)) die("items, logins or a mirror head changed during the branch walk");
+    rec.dependencies = before!;
   }
   if (layer === "council") {
     const sha = JSON.parse(readFileSync(p("raw/council.json"), "utf8"))?.source?.sha;

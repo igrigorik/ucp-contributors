@@ -40,7 +40,7 @@ function sealFor(root: string, mode: Mode): Manifest {
   layers.git!.heads = { ...HEADS };
   layers.council!.sourceSha = sha("c");
   if (layers.branches) {
-    layers.branches.dependencies = { items: hashFile(root, "raw/items.json")!, heads: { ...HEADS } };
+    layers.branches.dependencies = { items: hashFile(root, "raw/items.json")!, logins: hashFile(root, "raw/logins.json")!, heads: { ...HEADS } };
   }
   return {
     schema: MANIFEST_SCHEMA, runId, mode, startedAt: t(0), finishedAt: t(30),
@@ -107,6 +107,8 @@ describe("validateManifest", () => {
     m.layers.branches!.dependencies!.items = "0".repeat(64);
     expect(errs(root, m).join("\n")).toContain("items.json other than the one sealed");
     const h = sealFor(root, "full");
+    h.layers.branches!.dependencies!.logins = "1".repeat(64);
+    expect(errs(root, h).join("\n")).toContain("different logins.json");
     h.layers.branches!.dependencies!.heads = { ...HEADS, ucp: sha("d") };
     expect(errs(root, h).join("\n")).toContain("mirror heads other than");
     const none = sealFor(root, "full");

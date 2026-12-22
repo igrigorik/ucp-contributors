@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Walk the branch behind every merged pull request and record who wrote what.
-// Git only: `refs/pull/*/head` is fetchable without a token.
+// Git supplies history. Full acquisition also queries GitHub for branch-only authors.
 //
 // WHY THIS EXISTS
 //
@@ -44,6 +44,7 @@
 // components, so a silently empty one reclassifies them. Zero of the 810 walked
 // today hit this, so strictness costs nothing on current data.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { acquireAccounts } from "./lib/branch-accounts.ts";
 import { traceLanding } from "./lib/landing.ts";
 import { carriers, FULL_OID, isAvailable, validateBranches } from "./lib/branches.ts";
 import {
@@ -54,6 +55,7 @@ import type { BranchDest, BranchRecord, Item, UnavailableBranch } from "./lib/ty
 
 const repos = loadRepos();
 const items: Record<string, Item> = JSON.parse(readFileSync(p("raw/items.json"), "utf8"));
+const bridge = JSON.parse(readFileSync(p("raw/logins.json"), "utf8"));
 const records: BranchRecord[] = [];
 let fetchedTotal = 0;
 
@@ -141,6 +143,7 @@ for (const { name, url } of repos) {
   }
 
   const walked = [...byItem.values()].filter(isAvailable);
+  acquireAccounts(name, walked.flatMap((b) => b.commits), bridge);
   const via = carriers(walked);
   const byMerge = new Map(walked.map((b) => [b.merge, b]));
   for (const b of walked) {

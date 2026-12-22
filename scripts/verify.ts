@@ -65,7 +65,7 @@ try {
 const mode = sealed.mode;
 const overlay = loadGitHub(mode);
 const owners = loadContributors();
-const { personOfEmail, loginOf, pidOf } = identities(owners, overlay);
+const { personOfEmail, loginOf, pidOf, branchPeople } = identities(owners, overlay);
 
 const shippedGovernance = read<PublishedGovernance>("site/data/governance.json");
 
@@ -131,8 +131,12 @@ if (existsSync(p("raw/commits.jsonl"))) {
   const records = mode === "full" ? readFileSync(p("raw/branches.jsonl"), "utf8").trim().split("\n")
     .filter(Boolean).map((s) => JSON.parse(s) as BranchRecord) : [];
   const publicId = new Map(people.map((r) => [String(r.id), r.slug]));
+  // Only participation independent of line credits qualifies for fallback.
+  const participants = people.filter((p) =>
+    [p.commits, p.coauthored, p.proposed, p.issues, p.reviews, p.comments].some((v) => n(v) > 0));
+  const editor = branchPeople(records, participants.map((p) => String(p.id)));
   const atLanding = receipts(raw, records, (email) => {
-    const id = personOfEmail(email);
+    const id = editor(email);
     return publicId.has(id) || owners[id] ? id : undefined;
   });
   const items = overlay ? read<Record<string, { l?: Receipt; w?: CastRow[] }>>("site/data/items.json") : {};
@@ -157,7 +161,7 @@ if (existsSync(p("raw/commits.jsonl"))) {
   check(Object.values(items).filter((i) => i.l !== undefined).length === atLanding.size, "unexpected landing receipt");
   check(isDeepStrictEqual(summary.lineGaps, overlay ? gaps : undefined), "per-repository unassigned line counts differ");
   const authorSrc: AuthorSources = {
-    personOfEmail, loginOf, published: (id) => publicId.get(id),
+    personOfEmail: editor, loginOf, published: (id) => publicId.get(id),
   };
   for (const b of records.filter(isAvailable)) {
     const key = `${b.repo}#${b.number}`;

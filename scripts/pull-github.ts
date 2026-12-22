@@ -7,11 +7,11 @@
 // Git-only acquisition explicitly omits this layer. A full acquisition fails
 // closed if it cannot collect a complete overlay; deployment keeps the last
 // successful site. GraphQL cost is reported at the end of each pull.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { ensureDir, loadRepos, p } from "./lib/data.ts";
 import {
-  COMMENT_FIELDS, COMMENTS_AFTER_QUERY, nestedConn, parseGraphQLBody, profileData, REVIEW_FIELDS,
+  COMMENT_FIELDS, COMMENTS_AFTER_QUERY, nestedConn, requestGitHub, profileData, REVIEW_FIELDS,
   REVIEWS_AFTER_QUERY, strictData, walkConnection, walkNested,
   type GraphQLResponse, type Page,
 } from "./lib/github.ts";
@@ -37,23 +37,8 @@ const gh = (args: string[]) =>
 
 let points = 0;
 
-/**
- * One `gh api graphql` request, parsed but NOT judged: whether an error is
- * tolerable depends on the caller. Event acquisition fails on any error
- * (`strictData`); a profile batch may lose specific missing users (`profileData`).
- *
- * `gh` exits non-zero whenever the body carries GraphQL errors, so stdout is read
- * regardless of exit status and the body decides.
- *
- * Variables go with `-f` (raw string), not `-F`: `-F` reads a value starting with
- * `@` as a file and coerces `true`/`null`/digits, and cursors and node ids are
- * opaque strings that must reach GitHub unchanged.
- */
 function request(query: string, vars: Record<string, string> = {}): GraphQLResponse {
-  const args = ["api", "graphql", "-f", `query=${query}`];
-  for (const [k, v] of Object.entries(vars)) args.push("-f", `${k}=${v}`);
-  const res = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
-  const parsed = parseGraphQLBody(res.stdout, res.stderr || String(res.status));
+  const parsed = requestGitHub(query, vars);
   points += parsed.data?.rateLimit?.cost ?? 0;
   return parsed;
 }

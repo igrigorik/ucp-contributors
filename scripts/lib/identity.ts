@@ -1,4 +1,4 @@
-import type { Contributor } from "./types.ts";
+import type { BranchRecord, Contributor } from "./types.ts";
 import type { loadGitHub } from "./data.ts";
 import { noreplyLogin } from "./names.ts";
 
@@ -14,7 +14,35 @@ export function identities(contributors: Record<string, Contributor>, github: Re
     ...Object.values(github.items).flatMap((i) => i.author ? [i.author] : []),
   ].map(bareLogin) : []);
   const personOfEmail = emailPerson(emailIndex(contributors), byLogin, loginOf, accounts);
-  return { byLogin, loginOf, pidOf, personOfEmail };
+  // Branch activity groups commits by email. A fallback is safe only when
+  // every counted appearance has its own positive, consistent evidence.
+  // Never teach the global bridge (or trailers) about a branch-only address.
+  function branchPeople(rows: BranchRecord[], participants: Iterable<string>) {
+    // Freeze before booking landed lines. A line-only profile created by
+    // curated credit must not retroactively qualify an account for the cast.
+    const published = new Set(participants);
+    const observations = new Map<string, { id: string; login: string } | null>();
+    for (const b of rows) {
+      if (b.status !== "available") continue;
+      for (const { email, account, replay } of b.commits) {
+        if (replay || bridge[email]) continue;
+        if (account === undefined || (account !== null && (!account.id || !account.login))) {
+          throw new Error("missing branch account evidence; re-run acquire");
+        }
+        const prior = observations.get(email);
+        if (prior === undefined) observations.set(email, account);
+        else if (prior?.id !== account?.id || prior?.login !== account?.login) observations.set(email, null);
+      }
+    }
+    return (email: string) => {
+      const original = personOfEmail(email);
+      const account = observations.get(email);
+      if (!account || !original.startsWith("email:") || published.has(original)) return original;
+      const candidate = pidOf(account.login);
+      return published.has(candidate) ? candidate : original;
+    };
+  }
+  return { byLogin, loginOf, pidOf, personOfEmail, branchPeople };
 }
 
 /**

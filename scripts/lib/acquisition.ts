@@ -55,7 +55,7 @@ export type LayerRecord = {
   /** git: full HEAD sha per measured mirror after fetch. */
   heads?: Record<string, string>;
   /** branches: what the walk actually read. */
-  dependencies?: { items: string; heads: Record<string, string> };
+  dependencies?: { items: string; logins: string; heads: Record<string, string> };
   /** council: the .github commit the roster was read from. */
   sourceSha?: string;
 };
@@ -203,6 +203,7 @@ export function validateManifest(m: unknown, ctx: ValidationContext, requested?:
       fail("branches dependencies missing");
     } else {
       const items = isRecord(github) && isStringMap(github.outputs) ? github.outputs["raw/items.json"] : undefined;
+      if (!dep.logins || dep.logins !== github?.outputs?.["raw/logins.json"]) fail("branches used a different logins.json; re-run acquire");
       if (dep.items !== items) fail("branches walked an items.json other than the one sealed by the github layer");
       const heads = isRecord(git) && isStringMap(git.heads) ? git.heads : {};
       if (!sameMap(dep.heads, heads)) fail("branches walked mirror heads other than the ones sealed by the git layer");

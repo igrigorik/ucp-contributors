@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 // GraphQL plumbing for pull-github.ts: response classification and cursor
 // pagination. Lives apart from the pull script because that script runs a pull
 // on import; these rules decide whether a snapshot is complete, so they need to
@@ -5,6 +7,26 @@
 //
 // Nothing in the git path imports this file. It belongs to the optional overlay
 // as much as pull-github.ts does.
+
+/**
+ * One `gh api graphql` request, parsed but NOT judged: whether an error is
+ * tolerable depends on the caller. Event acquisition fails on any error
+ * (`strictData`); a profile batch may lose specific missing users (`profileData`).
+ *
+ * `gh` exits non-zero whenever the body carries GraphQL errors, so stdout is read
+ * regardless of exit status and the body decides.
+ *
+ * Variables go with `-f` (raw string), not `-F`: `-F` reads a value starting with
+ * `@` as a file and coerces `true`/`null`/digits, and cursors and node ids are
+ * opaque strings that must reach GitHub unchanged.
+ */
+export function requestGitHub(query: string, vars: Record<string, string> = {}): GraphQLResponse {
+  const args = ["api", "graphql", "-f", `query=${query}`];
+  for (const [k, v] of Object.entries(vars)) args.push("-f", `${k}=${v}`);
+  const res = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
+  const parsed = parseGraphQLBody(res.stdout, res.stderr || String(res.status));
+  return parsed;
+}
 
 export type GraphQLError = { message?: string; type?: string; path?: (string | number)[] };
 export type GraphQLResponse = { data?: any; errors?: GraphQLError[] };

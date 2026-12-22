@@ -43,7 +43,16 @@ bun run stage
 # addition. Neither the intermediate text nor the two squash authors get
 # extra credit. Only replace the network overlay inside the disposable project.
 cp "$root/tests/fixtures/nested.ts" scripts/pull-github.ts
-FIXTURE_ORIGIN="$tmp/origin" bun run build:full
+# Only the otherwise unknown grandchild author should need a lookup.
+cat > "$tmp/gh" <<'SH'
+#!/usr/bin/env bash
+set -eu
+oid=$(<raw/editor-oid)
+[[ "$*" == *"c0:object(oid:\"$oid\")"* && "$*" != *"c1:object"* ]]
+printf '{"data":{"repository":{"c0":{"oid":"%s","author":{"user":{"id":"U1","login":"Editor"}}}}}}\n' "$oid"
+SH
+chmod +x "$tmp/gh"
+PATH="$tmp:$PATH" FIXTURE_ORIGIN="$tmp/origin" bun run build:full
 bun run stage
 bun -e '
   import assert from "node:assert/strict";
