@@ -1378,7 +1378,7 @@ test("council deep links scroll once and each filter changes only its own table"
 
 test("every view uses one heading component, with unique stable section targets", async () => {
   for (const route of ["#/orgs", "#/repos", "#/people", "#/org/acme", "#/repo/widgets",
-                       "#/person/ada-lovelace", "#/governance"]) {
+                       "#/person/ada-lovelace", "#/governance", "#/how-we-count"]) {
     go(route);
     await new Promise((r) => setTimeout(r, 0));
     go(route);
@@ -1392,6 +1392,29 @@ test("every view uses one heading component, with unique stable section targets"
       expect(link.className, route).toBe("heading-anchor");
       expect(new URLSearchParams(link.attrs.href!.split("?")[1]).get("section"), route).toBe(h.attrs.id!);
     }
+  }
+});
+
+test("How we count links worked examples to PR detail and distinguishes Git-only builds", async () => {
+  const html = await Bun.file(new URL("./index.html", import.meta.url)).text();
+  expect(html).toContain('href="#/how-we-count?section=overview"');
+  const summary = FIXTURES.summary as { github: unknown };
+  const full = summary.github;
+  try {
+    SCROLLED.length = 0;
+    go("#/how-we-count?section=nested");
+    expect(SCROLLED).toEqual(["nested"]);
+    expect(lit()).toEqual([]);
+    expect(all(view, "a").map((a) => a.attrs.href).filter((s) => s?.startsWith("#/pr/"))).toEqual(
+      ["ucp/692", "ucp/603", "ucp/602", "python-sdk/21", "python-sdk/5"].map((pr) => `#/pr/${pr}?section=overview`));
+    const rows = all(view, "tbody").map((body) => all(body, "tr").map((r) => all(r, "td").map(txt)));
+    expect(rows).toEqual([[["1","0","1"], ["0","1","1"], ["0","1","1"], ["1","0","1"]], [["2","2"], ["1","1"]]]);
+    summary.github = null;
+    go("#/how-we-count");
+    expect(txt(view)).toContain("Git-only snapshot");
+    expect(all(view, "a").some((a) => a.attrs.href?.startsWith("#/pr/"))).toBe(false);
+  } finally {
+    summary.github = full;
   }
 });
 

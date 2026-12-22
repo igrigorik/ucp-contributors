@@ -620,6 +620,29 @@ td a.link:hover { color: var(--fg); text-decoration-color: var(--link); }
 /* Council sections use the same rhythm and heading treatment as every section. */
 .council { margin-top: var(--space-section); scroll-margin-top: 20px; }
 
+/* How we count: prose measure and a margin index, not a dashboard grid. */
+.reading { display: flex; align-items: flex-start; gap: 7vw; }
+.counting { width: 100%; max-width: 70ch; min-width: 0; font-size: var(--type-stat); }
+.counting section { margin-top: var(--space-section); }
+.counting p { margin: 0.8em 0; }
+.counting code { font: 0.88em var(--mono); white-space: nowrap; }
+.counting dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
+.counting dt { font-weight: bold; }
+.counting dd { margin: 0; }
+.counting table { margin: 20px 0; }
+.counting thead th { position: static; cursor: auto; color: var(--muted); user-select: text; }
+.counting tbody th { font-weight: 400; }
+.counting tbody tr:last-child th { border-bottom: 2px solid var(--rule); }
+.reading aside {
+  position: sticky; top: 20px; max-width: 32ch;
+  border-top: 1px solid var(--rule);
+  font: var(--type-meta)/1.45 var(--sans);
+}
+.reading aside a { display: block; padding: 9px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .reading aside { display: none; }
+}
+
 /* ------------------------------------------------------- individual report */
 .report-head { display: flex; align-items: baseline; gap: 12px; margin: 2px 0 4px; flex-wrap: wrap; }
 /* Entity names share one display tier; wrappers retain their local margins. */

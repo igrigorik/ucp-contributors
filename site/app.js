@@ -2,6 +2,7 @@
 // hash-routed so an individual report is a linkable URL.
 import { el, fmt, heading, pct, rollup, sectionHref, syncStuck, tableFor } from "./lib.js";
 import { COLS as CANDIDATE_COLS, EVENT_KINDS, hintWorthShowing, isAttributed } from "./vocab.js";
+import { howWeCount } from "./counting.js";
 import { LABEL } from "./labels.js";
 import { plural, statGroups as buildStatGroups } from "./panels.js";
 import { metricCols as buildMetricCols } from "./cols.js";
@@ -1838,6 +1839,7 @@ function governanceView() {
 const ROUTES = {
   orgs: orgsView, repos: reposView, people: peopleView, governance: governanceView,
   heartbeat: heartbeatView,
+  "how-we-count": () => howWeCount(sectionHeading, summary.github),
 };
 
 function render() {
@@ -1960,6 +1962,7 @@ function render() {
   }
   const label = head === "person" ? (bySlug.get(arg)?.name ?? arg)
     : head === "org" ? orgName(arg)
+    : head === "how-we-count" ? "How we count"
     : head === "repo" ? arg
     : head === "pr" || head === "issue" ? `${arg}#${segs[0] ?? ""}`
     : head;

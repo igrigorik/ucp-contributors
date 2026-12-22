@@ -19,7 +19,7 @@ export const isExcluded = (name: string) => name.endsWith(".test.ts") || name ==
 export const REQUIRED_DATA = ["summary.json", "orgs.json", "repos.json", "people.json", "org-people.json", "events.json", "governance.json"];
 /** Written only by a full (GitHub overlay) build; the site hides those views when absent. */
 export const OPTIONAL_DATA = ["items.json", "heartbeat.json"];
-export const REQUIRED_ASSETS = ["index.html", "app.js", "cols.js", "labels.js", "lib.js", "panels.js", "vocab.js", "style.css", "icon.svg"];
+export const REQUIRED_ASSETS = ["index.html", "app.js", "counting.js", "cols.js", "labels.js", "lib.js", "panels.js", "vocab.js", "style.css", "icon.svg"];
 
 export type StageResult = { copied: string[]; skipped: string[] };
 
