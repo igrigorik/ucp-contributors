@@ -47,7 +47,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { traceLanding } from "./lib/landing.ts";
 import { carriers, FULL_OID, isAvailable, validateBranches } from "./lib/branches.ts";
 import {
-  branchCommits, fetchCommit, firstParent, git, hasCommit, patchIds, prRef, sideRef,
+  branchCommits, fetchCommit, firstParent, git, hasCommit, patchIds, prRef, sideRef, transport,
 } from "./lib/branchgit.ts";
 import { loadRepos, p } from "./lib/data.ts";
 import type { BranchDest, BranchRecord, Item, UnavailableBranch } from "./lib/types.ts";
@@ -64,7 +64,7 @@ for (const { name, url } of repos) {
   if (!existsSync(dir)) throw new Error(`${name} is not cloned — run \`bun run pull\` first`);
   process.stdout.write(`walk   ${name} ... `);
 
-  git(dir, ["fetch", "--prune", "--quiet", "origin", "+refs/pull/*/head:refs/remotes/pr/*"]);
+  transport(dir, "fetch", "--prune", "--quiet", "origin", "+refs/pull/*/head:refs/remotes/pr/*");
 
   const head = git(dir, ["rev-parse", "HEAD"]).trim();
   const mainOrder = new Map(

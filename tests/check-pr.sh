@@ -85,7 +85,9 @@ bun run verify
 
 # Updating branch tips alone does not move a bare mirror's symbolic HEAD.
 git -C "$tmp/origin" branch -m renamed
-if bun run pull > "$tmp/default" 2>&1 || ! grep -q 'mirror HEAD does not match' "$tmp/default"; then
-  cat "$tmp/default" >&2
-  exit 1
-fi
+for task in pull pull:council; do
+  if bun run "$task" > "$tmp/default" 2>&1 || ! grep -q 'mirror HEAD does not match' "$tmp/default"; then
+    cat "$tmp/default" >&2
+    exit 1
+  fi
+done

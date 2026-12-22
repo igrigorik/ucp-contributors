@@ -26,8 +26,8 @@
 // contributor only through an exact `rosterNames` alias in
 // data/contributors.json5, applied by derive. This file records the roster
 // verbatim (scripts/lib/roster.ts) and stops.
-import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { git, refreshMirror } from "./lib/branchgit.ts";
 import { ensureDir, p } from "./lib/data.ts";
 import { parseRoster } from "./lib/roster.ts";
 import type { RawCouncil } from "./lib/types.ts";
@@ -35,22 +35,11 @@ import type { RawCouncil } from "./lib/types.ts";
 const REPO = "https://github.com/Universal-Commerce-Protocol/.github.git";
 const FILE = "MAINTAINERS.md";
 
-const git = (args: string[], cwd?: string) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-
 const dir = p("raw/repos", "governance.git");
 ensureDir(p("raw/repos"));
-if (existsSync(dir)) {
-  process.stdout.write("fetch  .github ... ");
-  git(["fetch", "--prune", "--quiet", "origin", "+refs/heads/*:refs/heads/*"], dir);
-} else {
-  process.stdout.write("clone  .github ... ");
-  git(["clone", "--bare", "--quiet", REPO, dir]);
-}
-
-const head = git(["rev-parse", "HEAD"], dir).trim();
-const at = git(["log", "-1", "--format=%aI", "HEAD"], dir).trim();
-const md = git(["show", `HEAD:${FILE}`], dir);
+const head = refreshMirror(dir, ".github", REPO);
+const at = git(dir, ["log", "-1", "--format=%aI", head]).trim();
+const md = git(dir, ["show", `${head}:${FILE}`]);
 
 // Ignore surrounding prose, not malformed tables: a dropped row is a person
 // missing from a public roster. Explicit vacancies are valid; no tables is not.

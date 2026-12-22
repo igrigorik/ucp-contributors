@@ -10,6 +10,7 @@
 // because a broken mirror that reads as "absent" is how a walk silently records
 // zero lines for work that exists.
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { LOG_ARGS, logEntries } from "./gitlog.ts";
 import type { BranchCommit } from "./types.ts";
 
@@ -26,7 +27,32 @@ const DIFF_CONFIG = ["-c", "diff.algorithm=myers", "-c", "diff.renames=true",
 
 export const git = (dir: string, args: string[]): string =>
   execFileSync("git", [...DIFF_CONFIG, ...args], { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER,
-    env: args[0] === "fetch" ? process.env : MEASURE, stdio: ["ignore", "pipe", "pipe"] });
+    env: MEASURE, stdio: ["ignore", "pipe", "pipe"] });
+
+/** Transport honors the operator's URL rewrites. Object recovery, below,
+ * is intentionally separate and always anonymous. */
+export function transport(dir: string | undefined, command: "clone" | "ls-remote" | "fetch", ...args: string[]) {
+  return execFileSync("git", [command, ...args], { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER });
+}
+
+/** Return the exact revision to measure, including for the council roster. */
+export function refreshMirror(dir: string, name: string, url: string): string {
+  const reuse = existsSync(dir);
+  process.stdout.write(`${reuse ? "fetch" : "clone"}  ${name} ... `);
+  if (!reuse) {
+    transport(undefined, "clone", "--bare", "--quiet", url, dir);
+  } else {
+    // Fetch updates tips, not the bare clone's symbolic HEAD. Do not publish
+    // a stale but internally consistent snapshot after a default rename.
+    const remote = transport(dir, "ls-remote", "--symref", "origin", "HEAD")
+      .match(/^ref: (refs\/heads\/\S+)\s+HEAD$/m)?.[1];
+    if (!remote || remote !== git(dir, ["symbolic-ref", "HEAD"]).trim()) {
+      throw new Error(`${name}: mirror HEAD does not match the remote default; refresh the mirror before acquiring`);
+    }
+    transport(dir, "fetch", "--prune", "--quiet", "origin", "+refs/heads/*:refs/heads/*");
+  }
+  return git(dir, ["rev-parse", "--verify", "HEAD^{commit}"]).trim();
+}
 
 /**
  * A yes/no git question. Exit 0 is yes and exit 1 is no -- the documented

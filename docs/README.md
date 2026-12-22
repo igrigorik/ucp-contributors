@@ -110,7 +110,7 @@ With no revision argument, this starts at the mirror's local `HEAD`. Non-merge c
 
 [`gitlog.ts`](../scripts/lib/gitlog.ts) flattens each commit into abbreviated SHA, author identity/date, subject, aggregate numstat, and coauthor addresses. It does **not** retain per-file paths in `commits.jsonl`. Generated and vendored files count in spine churn. A binary change counts as a touched file but contributes no text-line quantity.
 
-On reuse, acquisition checks the bare mirror’s symbolic `HEAD` against `git ls-remote --symref origin HEAD` and stops on a mismatch rather than deriving from a stale default. Repository `seed` entries are currently metadata only: no measurement path consumes them, so imports receive ordinary spine attribution rather than being reassigned to an import identity.
+For both measured repositories and the governance roster, acquisition reads a fixed commit ID. On reuse, it checks the bare mirror’s symbolic `HEAD` against `git ls-remote --symref origin HEAD` and stops on a mismatch rather than deriving from a stale default. Repository `seed` entries are currently metadata only: no measurement path consumes them, so imports receive ordinary spine attribution rather than being reassigned to an import identity.
 
 ### 2. PR branches: reconstructing work hidden by squash
 
