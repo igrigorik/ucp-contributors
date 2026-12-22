@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { ensureDir, loadRepos, p } from "./lib/data.ts";
+import { git as measure } from "./lib/branchgit.ts";
 import { parseLog } from "./lib/gitlog.ts";
 import type { Commit } from "./lib/types.ts";
 
@@ -15,19 +16,14 @@ const git = (args: string[], cwd?: string) =>
 // --no-merges: merge commits aren't authorship. Squash-merges are ordinary
 // commits, so merged-PR authorship is still captured.
 //
-// A note on what this can and cannot see. Every repository here is squash-only,
-// so a pull request's branch commits are NOT reachable from the default branch —
-// the squash commit has a single parent and the branch objects are orphaned. No
-// git flag reaches them. That costs us nothing in volume, because the squash
-// carries the full aggregate diff, but it would cost us every co-author if
-// GitHub did not preserve them as trailers in the squash message. 29% of commits
-// here carry one, so we parse them.
+// This is the volume baseline, not the PR editor ledger. Pull-branches
+// attaches the editors; the declarations in the message remain separate.
 //
 // Record separator is NUL and field separator SOH: the commit body is
 // multi-line and contains tabs, so the previous tab-delimited single-line
 // format could not carry it.
 const LOG_ARGS = [
-  "log",
+  "log", "--no-ext-diff", "--no-textconv",
   "--no-merges",
   "--format=%x00%H%x01%aE%x01%aN%x01%aI%x01%B%x01",
   "--numstat",
@@ -50,13 +46,19 @@ for (const { name, url } of repos) {
   const dir = p("raw/repos", `${name}.git`);
   if (existsSync(dir)) {
     process.stdout.write(`fetch  ${name} ... `);
+    // Fetch updates branch tips, not a bare clone's symbolic HEAD. A default
+    // branch rename would otherwise publish a stale but balanced history.
+    const remote = git(["ls-remote", "--symref", "origin", "HEAD"], dir).match(/^ref: (refs\/heads\/\S+)\s+HEAD$/m)?.[1];
+    if (!remote || remote !== git(["symbolic-ref", "HEAD"], dir).trim()) {
+      throw new Error(`${name}: mirror HEAD does not match the remote default; refresh the mirror before acquiring`);
+    }
     git(["fetch", "--prune", "--quiet", "origin", "+refs/heads/*:refs/heads/*"], dir);
   } else {
     process.stdout.write(`clone  ${name} ... `);
     git(["clone", "--bare", "--quiet", url, dir]);
   }
 
-  const commits = parseLog(name, git(LOG_ARGS, dir));
+  const commits = parseLog(name, measure(dir, LOG_ARGS));
   all.push(...commits);
   const authors = new Set(commits.map((c) => c.email)).size;
   console.log(`${commits.length} commits, ${authors} identities`);

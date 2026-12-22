@@ -11,7 +11,7 @@ export const LABEL = {
   files: "files touched",
   proposed: "proposed", landed: "landed", open: "open", declined: "declined",
   withdrawn: "withdrawn",
-  reviews: "PRs reviewed", comments: "comments", issues: "issues filed",
+  reviews: "reviews", comments: "comments", issues: "issues filed",
 };
 
 // Column headers are scanned; prose is read. Where a metric's prose name is a
@@ -34,6 +34,8 @@ export const COL_LABEL = { ...LABEL, reviews: "reviewed", coauthored: "co-auth",
 // overlay the size of a paragraph, and the evidence behind these claims belongs
 // in README.md, not in a hover box on a stats page.
 export const COL_HELP = {
+  added: "Text lines added in default-branch changes, including replacements. Where traced, credit follows the last branch edit.",
+  deleted: "Text lines removed in default-branch changes, including replacements. Where traced, credit follows the remover, not the original writer.",
   proposed: "Pull requests opened. Landed, open, declined and withdrawn sum to this.",
   landed: "Their pull requests that were merged — not ones this scope merged for others.",
   open: "Awaiting a verdict. A pending review is not a rejection.",
@@ -43,7 +45,7 @@ export const COL_HELP = {
   // by a better one from the same person.
   withdrawn: "Closed by its own author. Not a rejection, and not counted in accepted.",
   issues: "Issues filed. An issue has no landed or declined state.",
-  reviews: "Distinct pull requests reviewed. Repeat rounds count once; self-reviews excluded.",
+  reviews: "One per reviewer per pull request. Repeat rounds count once; self-reviews excluded.",
   comments: "Timeline comments, inline comments and non-empty review bodies. " +
             "Includes replies on the author’s own items.",
 };

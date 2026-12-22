@@ -1,4 +1,21 @@
 import type { Contributor } from "./types.ts";
+import type { loadGitHub } from "./data.ts";
+import { noreplyLogin } from "./names.ts";
+
+/** Curated ownership first; only observed accounts can join otherwise
+ * unknown addresses. A co-author declaration never creates a bridge. */
+export function identities(contributors: Record<string, Contributor>, github: ReturnType<typeof loadGitHub>) {
+  const bridge = github?.bridge ?? {};
+  const byLogin = loginIndex(contributors, bridge);
+  const loginOf = (email: string) => bridge[email] ? bareLogin(bridge[email]!) : noreplyLogin(email);
+  const pidOf = (login: string) => byLogin.get(bareLogin(login)) ?? `login:${bareLogin(login)}`;
+  const accounts = new Set(github ? [
+    ...Object.values(bridge), ...github.events.map((e) => e.login),
+    ...Object.values(github.items).flatMap((i) => i.author ? [i.author] : []),
+  ].map(bareLogin) : []);
+  const personOfEmail = emailPerson(emailIndex(contributors), byLogin, loginOf, accounts);
+  return { byLogin, loginOf, pidOf, personOfEmail };
+}
 
 /**
  * Normalizes an account name to one form, whichever GitHub API it arrived from.
@@ -15,7 +32,7 @@ import type { Contributor } from "./types.ts";
  * Lives here, not in the pull script, so it is importable without running a pull
  * and can be pinned by a test.
  */
-export const bareLogin = (l: string) => l.toLowerCase().replace(/\[bot\]$/, "");
+export const bareLogin = (l: string) => l.trim().toLowerCase().replace(/\[bot\]$/, "");
 
 /** Add one GitHub-observed email→login fact, rejecting contradictory observations. */
 export function addBridge(
@@ -87,7 +104,7 @@ export function emailIndex(
   const idx = new Map<string, string>();
   for (const [slug, c] of Object.entries(contributors)) {
     for (const email of c.emails ?? []) {
-      const key = email.toLowerCase();
+      const key = email.trim().toLowerCase();
       const prev = idx.get(key);
       if (prev && prev !== slug) {
         throw new Error(`email ${email} claimed by both "${prev}" and "${slug}"`);
@@ -115,7 +132,7 @@ export function slugify(name: string): string {
  * owning the address's GitHub login (`loginOf`: the overlay's email->login
  * bridge, then the login GitHub minted into a no-reply address), where
  * `byLogin` already carries explicit `logins[]` and bridge-derived logins; the
- * bare normalized address as `email:<address>`. Exact raw strings are NOT
+ * known account, then the normalized address. Exact raw strings are NOT
  * identity: two addresses of one curated person are one person, and one
  * unresolved address spelled with different casing/whitespace is one address.
  */
@@ -123,14 +140,21 @@ export function emailPerson(
   byEmail: ReadonlyMap<string, string>,
   byLogin: ReadonlyMap<string, string>,
   loginOf: (email: string) => string | null | undefined,
+  accounts: ReadonlySet<string> = new Set(),
 ): (email: string) => string {
   return (raw) => {
     const email = raw.trim().toLowerCase();
     const curated = byEmail.get(email);
     if (curated) return curated;
     const login = loginOf(email);
-    const owner = login ? byLogin.get(bareLogin(login.trim())) : undefined;
-    return owner ?? `email:${email}`;
+    if (login) {
+      const key = bareLogin(login.trim());
+      const owner = byLogin.get(key);
+      if (owner) return owner;
+      // A trailer can refer to an observed account but cannot create a bridge.
+      if (accounts.has(key)) return `login:${key}`;
+    }
+    return `email:${email}`;
   };
 }
 

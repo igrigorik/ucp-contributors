@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REQUIRED_DATA, stageSite } from "./stage-site.ts";
+import { REQUIRED_ASSETS, REQUIRED_DATA, stageSite } from "./stage-site.ts";
 
 let dir: string;
 let src: string;
@@ -15,7 +15,7 @@ beforeEach(() => {
   src = join(dir, "site");
   dest = join(dir, "_site");
   mkdirSync(join(src, "data"), { recursive: true });
-  for (const f of ["index.html", "app.js", "lib.js", "style.css", "icon.svg"]) put(f);
+  for (const f of REQUIRED_ASSETS) put(f);
   for (const f of REQUIRED_DATA) put(`data/${f}`, "{}");
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -25,13 +25,18 @@ const staged = () => [
   ...readdirSync(join(dest, "data")).map((f) => `data/${f}`),
 ].sort();
 
+test("a missing imported module blocks publication", () => {
+  rmSync(join(src, "labels.js"));
+  expect(() => stageSite(src, dest)).toThrow(/missing labels.js/);
+});
+
 test("stages public assets and generated data, and never a test file", () => {
   put("lib.test.ts");
   put(".DS_Store");
   put("data/items.json", "[]");
   const { skipped } = stageSite(src, dest);
   expect(staged()).toEqual([
-    "app.js", "icon.svg", "index.html", "lib.js", "style.css",
+    ...REQUIRED_ASSETS,
     ...[...REQUIRED_DATA, "items.json"].map((f) => `data/${f}`),
   ].sort());
   expect(skipped).toEqual([".DS_Store", "lib.test.ts"]);

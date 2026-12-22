@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { authorPid, BRANCH_KEY, branchKey, castTotals, INTERNAL_ID, projectAuthors, type AuthorSources } from "./authors.ts";
+import { emailPerson } from "./identity.ts";
 import { displayName, noreplyLogin } from "./names.ts";
 import type { Attribution } from "./branches.ts";
 
@@ -8,10 +9,10 @@ const curatedEmail: Record<string, string> = { "ada@example.com": "ada" };
 const curatedLogin: Record<string, string> = { "ada-gh": "ada" };
 const bridge: Record<string, string> = { "ada.work@example.com": "Ada-GH" };
 const rows: Record<string, string> = { ada: "ada", "login:bob": "_bob" };
+const loginOf = (e: string) => bridge[e]?.toLowerCase() ?? noreplyLogin(e);
 const src: AuthorSources = {
-  curatedByEmail: (e) => curatedEmail[e],
-  loginOf: (e) => bridge[e]?.toLowerCase() ?? noreplyLogin(e),
-  curatedByLogin: (l) => curatedLogin[l],
+  personOfEmail: emailPerson(new Map(Object.entries(curatedEmail)), new Map(Object.entries(curatedLogin)), loginOf, new Set(["bob"])),
+  loginOf,
   published: (pid) => rows[pid],
 };
 const label = (pid: string) => displayName(pid, {

@@ -175,6 +175,12 @@ test("repository allowlist reserves the governance mirror name", () => {
 const rev = (login: string, number: number, at: string, self = false) =>
   ({ repo: "acme", kind: "review", login, number, at, self }) as GitHubEvent;
 
+test("two accounts make one review at the first instant and neither can review its own PR", () => {
+  const events = [rev("ada", 1, "2026-01-05"), rev("work", 1, "2026-01-02"), rev("work", 2, "2026-01-01")];
+  const pairs = firstReviews(events, (l) => l === "work" ? "ada" : l, (k) => k === "acme#2" ? "ada" : "bob");
+  expect([...pairs.values()]).toEqual([events[1]!]);
+});
+
 test("several review rounds on one PR count once", () => {
   const pairs = firstReviews([
     rev("ada", 1, "2026-01-05T00:00:00Z"),
@@ -343,6 +349,14 @@ test("the person resolver uses curated emails, logins, the bridge and no-reply a
   expect(coPerson("1+bobby@users.noreply.github.com")).toBe("bob"); // no-reply -> curated login
   expect(coPerson("9+cyhub@users.noreply.github.com")).toBe("cy"); // no-reply -> bridge-derived login
   expect(coPerson("Stranger@X.com")).toBe("email:stranger@x.com");
+});
+
+test("an uncurated account needs evidence outside its declarations to merge aliases", () => {
+  const observed = emailPerson(new Map(), new Map(), (e) => e === "editor@work.test"
+    ? "EDITOR" : noreplyLogin(e), new Set(["editor"]));
+  expect(observed("editor@work.test")).toBe("login:editor");
+  expect(coauthorCredits("editor@work.test", ["12+editor@users.noreply.github.com"], observed)).toEqual([]);
+  expect(observed("3+other@users.noreply.github.com")).toBe("email:3+other@users.noreply.github.com");
 });
 
 test("an exact self-declaration is not a coauthor credit", () => {
@@ -889,7 +903,7 @@ test("generated output is excluded, hand-written neighbours are not", () => {
 test("attribute drops replays and generated files, and never counts binary as zero", () => {
   const rec = {
     repo: "acme", number: 1, status: "available", merge: "m".repeat(40), dest: "main" as const, via: null,
-    base: "b0",
+    base: "b0", head: "a",
     commits: [
       { sha: "a", email: "ada@acme.test", name: "Ada", at: "2026-01-02T00:00:00Z",
         files: [[10, 4, "docs/spec.md"], [900, 900, "uv.lock"], [null, null, "logo.png"]] },
@@ -918,7 +932,7 @@ const landedPr = (number: number, state: string, sha?: string): Item =>
   ({ kind: "pr", repo: "widgets", number, title: "t", author: "ada", at: "2026-01-01T00:00:00Z", state,
      ...(sha ? { sha } : {}) });
 const delivered = (number: number, merge: string): BranchRecord =>
-  ({ repo: "widgets", number, status: "available", merge, dest: "main", via: null, base: OID_C, commits: [] });
+  ({ repo: "widgets", number, status: "available", merge, dest: "main", via: null, base: OID_C, head: merge, commits: [] });
 const COVERED: Record<string, Item> = {
   "widgets#1": landedPr(1, "landed", OID_A),
   "widgets#2": landedPr(2, "landed", OID_B),     // its merge object is gone
@@ -952,6 +966,8 @@ test("a walked record merged as the commit its item names, by full id", () => {
   // Walking some other commit attributes some other branch's authors.
   expect(validateBranches(COVERED, [delivered(1, OID_C), ...COVERING.slice(1)]))
     .toEqual([`widgets#1: walked merge ${OID_C} but the item merged as ${OID_A}`]);
+  const truncated = { ...delivered(1, OID_A), head: OID_A.slice(0, 12) };
+  expect(validateBranches(COVERED, [truncated, ...COVERING.slice(1)])[0]).toContain("missing PR head");
   // A 12-character id cannot be fetched when its object is missing, which is
   // the only case that matters, so raw data carrying one must be re-pulled.
   const short = { ...COVERED, "widgets#1": landedPr(1, "landed", OID_A.slice(0, 12)) };
@@ -976,11 +992,18 @@ test("a component's carrier is a delivered pull request", () => {
   const items = { ...COVERED, "widgets#6": landedPr(6, "landed", "d".repeat(40)) };
   const component = (via: number): BranchRecord => ({
     repo: "widgets", number: 6, status: "available", merge: "d".repeat(40), dest: "component", via,
-    base: OID_C, commits: [],
+    base: OID_C, head: OID_C, commits: [],
   });
   expect(validateBranches(items, [...COVERING, component(1)])).toEqual([]);
   expect(validateBranches(items, [...COVERING, component(2)]))
     .toEqual(["widgets#6: component of #2, which is not a delivered pull request"]);
+});
+
+test("a cycle has no delivery even when every named PR exists", () => {
+  const items = { "widgets#1": landedPr(1, "landed", OID_A), "widgets#2": landedPr(2, "landed", OID_B) };
+  const rows = [delivered(1, OID_A), delivered(2, OID_B)];
+  for (const r of rows) if (r.status === "available") { r.dest = "component"; r.via = 3 - r.number; }
+  expect(validateBranches(items, rows)).toHaveLength(2);
 });
 
 // ── display names ───────────────────────────────────────────────────────────

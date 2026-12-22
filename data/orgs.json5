@@ -43,7 +43,6 @@
   voucherify: { name: "Voucherify",     domains: ["voucherify.io"] },
   facet:      { name: "Facet" },
   xpay:       { name: "xPay" },
-  hiddenloop: { name: "Hiddenloop",     domains: ["hiddenloop.com"] },
   brink:      { name: "Brink AI Labs" },
   taoq:       { name: "TaoQ AI Labs" },
   wemicroit:  { name: "WeMicroIT" },

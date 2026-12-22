@@ -17,11 +17,19 @@ import type { GitHubEvent } from "./types.ts";
  * reflects who they worked for at the time, and it is the figure that makes
  * review latency computable later.
  */
-export function firstReviews(events: GitHubEvent[]): Map<string, GitHubEvent> {
+export function firstReviews(
+  events: GitHubEvent[],
+  person: (login: string) => string = (login) => login,
+  author: (key: string) => string | null | undefined = () => undefined,
+): Map<string, GitHubEvent> {
   const out = new Map<string, GitHubEvent>();
   for (const e of events) {
     if (e.kind !== "review" || e.self) continue;
-    const key = `${e.repo}#${e.number}:${e.login}`;
+    const item = `${e.repo}#${e.number}`;
+    const owner = author(item);
+    const reviewer = person(e.login);
+    if (owner && person(owner) === reviewer) continue;
+    const key = `${item}:${reviewer}`;
     const prev = out.get(key);
     if (!prev || e.at < prev.at) out.set(key, e);
   }

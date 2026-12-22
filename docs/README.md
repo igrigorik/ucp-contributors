@@ -110,7 +110,7 @@ With no revision argument, this starts at the mirror's local `HEAD`. Non-merge c
 
 [`gitlog.ts`](../scripts/lib/gitlog.ts) flattens each commit into abbreviated SHA, author identity/date, subject, aggregate numstat, and coauthor addresses. It does **not** retain per-file paths in `commits.jsonl`. Generated and vendored files count in spine churn. A binary change counts as a touched file but contributes no text-line quantity.
 
-The local bare `HEAD` is assumed to name the current default branch. Fetch updates branch refs but does not independently re-check the remote's symbolic default after every run. Repository `seed` entries are currently metadata only: no measurement path consumes them, so imports receive ordinary spine attribution rather than being reassigned to an import identity.
+On reuse, acquisition checks the bare mirror’s symbolic `HEAD` against `git ls-remote --symref origin HEAD` and stops on a mismatch rather than deriving from a stale default. Repository `seed` entries are currently metadata only: no measurement path consumes them, so imports receive ordinary spine attribution rather than being reassigned to an import identity.
 
 ### 2. PR branches: reconstructing work hidden by squash
 
@@ -137,20 +137,20 @@ Before classifying the other PRs, the walker builds:
 - `mainOrder`: positions in `git rev-list HEAD`, covering the entire reachable graph, not only first parents.
 - Stable patch IDs for non-merge commits on that graph.
 - Side refs: local branches/tags whose tips differ from `HEAD`.
-- A **carrier map** from every commit SHA in a default-delivered PR's walked range to that PR's number.
+- A **carrier map** from exact child merge OIDs to the next PR on a shortest path to a default delivery. The walk starts from all deliveries and follows their contained squashes breadth first, with no depth limit.
 
 Available merge objects are classified in this order:
 
 | Destination | Test | Meaning of `via` |
 | --- | --- | --- |
 | `main` | Merge OID is reachable from default `HEAD`. | None. |
-| `component` | Otherwise, that exact OID occurs in a `main` PR's walked range. | Carrier PR number. |
+| `component` | That OID occurs in the walked range of a delivery or another component. | Immediate carrier PR number. |
 | `sidebranch` | Otherwise, the OID is an ancestor of a side ref. | First matching branch/tag name. |
 | `unreachable` | None of those relationships is found. | None. |
 
 `unavailable` is separate from these destinations: the object could not be recovered or GitHub supplied no OID. It carries a reason, not an empty commit list or a guessed destination.
 
-Reachability is not intent. `sidebranch` does not prove a backport; `unreachable` does not prove why history disappeared. If several carriers contain an OID, the first encountered wins. Only the first matching side ref is displayed.
+Reachability is not intent. `sidebranch` does not prove a backport; `unreachable` does not prove why history disappeared. If several shortest paths exist, the first path encountered from PR-number-ordered deliveries is displayed. The line trace uses the actual source commit, not this display choice. Only the first matching side ref is displayed.
 
 ### 4. What happens to child PRs
 
@@ -168,9 +168,17 @@ Lines show commit ancestry. Squashing creates a new commit; it does not preserve
 
 The parent's merge is `P`, whose first parent is `B`. Its PR-head walk contains `p1`, `C`, and `p2`, so `C` enters the carrier map under the parent. The child's merge OID is `C`; it is not on the default graph but is in that carrier range. The child is therefore a `component` pointing to the parent.
 
-**Detection is not recursive inlining.** The parent page retains `C` as one commit credited to `C`'s author; it does not substitute `c1` and `c2`. The child page separately walks the child's head against `C`'s first parent (`p1`) and can show those original authors.
+**A path is not proof that a line survived.** The branch table still records `C` once. The landing receipt follows only edits in `P`'s diff, through `C` and any deeper squashes. For example, ucp#692 is a component of #603, itself a component of #602. Neither child adds a second copy of its edits to the totals. Matching requires recorded squash OIDs, not PR titles or patch similarity; a rewritten branch can lose this evidence.
 
-Carrier detection uses non-merge commits and exact OID containment, not PR titles, patch similarity, or recursive traversal of PR relationships. A true merge commit omitted by `--no-merges`, or a rewritten/nested squash whose OID no longer survives in a main carrier range, will not be recognized as a component by this mechanism.
+#### From a landed diff to its editors
+
+[The acquisition walk](../scripts/lib/landing.ts) freezes the tip OID, source OIDs, child paths and counts in the sealed branch records. Git chooses the edit script (Myers, rename detection, three lines of context). Zero context can change the population itself. Both sides include generated text, not binary file sizes.
+
+- **Added:** ask `git blame --incremental -L` for the source commit, path and line. A temporary `-S` parent list connects one squash at a time to its frozen PR head, including renames at integration, without changing the mirror. Stop at real merges and check each parent separately. If two parents independently introduced the same text, neither wins by parent order: credit requires the same source coordinate on every path that supplied the text.
+- **Removed:** start from a deleted coordinate in the landing parent's file. Walk backward from the PR head while Git still reports that coordinate as absent relative to the landing parent. At merges, follow all parents missing that line and require convergence on the same removal. At the boundary, require the editor's own patch to remove the corresponding parent line. Blaming the preimage identifies its writer, not the remover. Reverse blame alone can stop at an earlier, reverted deletion.
+- **Both:** a hit on a nested squash is replaced by its child's provenance for that exact coordinate. Ambiguous merges, edits outside the eligible range, replays and unavailable mappings do not earn personal credit. Git's choices for repeated text and renames are not proof of who conceived a change. A trailer never divides lines.
+
+[Derivation](../scripts/lib/credits.ts) resolves branch identities against the same snapshot as other participants. The outer commit date selects the affiliation. Every landing must balance to its original numstat, separately for additions and removals. `items.json` carries linked editors, unlinked writers' totals, unresolved edits and component links in `l`. The last two unassigned populations are included in repository/project totals via `summary.lineGaps`, never in an invented profile. Unmatched spine commits and Git-only snapshots keep primary credit. Commit and file counts always remain with the primary author. Older branch snapshots without frozen heads require a new acquisition.
 
 ### 5. Replays and branch churn
 
@@ -188,11 +196,11 @@ For non-replay commits, [`attribute`](../scripts/lib/branches.ts) increments aut
 - Binary files retain null line counts in raw branch records. No text-line measurement is invented for them.
 - A commit containing only generated files still counts as a branch commit, with zero eligible text lines.
 
-**No PR-branch lines feed aggregate totals—not even `main` records.** All available destinations may show item-local authorship. Global/person/org/repository churn comes exclusively from the spine. Summing component pages with carriers would also count overlapping work twice; the separate planes avoid treating either reconstruction as an additional aggregate credit.
+The cumulative branch counts (`items.json` field `w`) never feed aggregate totals. They show work during development, including intermediate edits. The landing receipt allocates the spine diff instead.
 
 ### 6. Graph invariants
 
-[`validateBranches`](../scripts/lib/branches.ts) enforces one record per landed PR, no duplicates or non-landed extras, full matching merge OIDs, valid destination metadata, and a `main` carrier for every component. Unavailable records must carry the correct reason and no measured branch data.
+[`validateBranches`](../scripts/lib/branches.ts) enforces one record per landed PR, no duplicates or non-landed extras, full matching merge OIDs, valid destination metadata, and a chain to a `main` carrier for every component. Unavailable records must carry the correct reason and no measured branch data.
 
 Pull validates before writing; derive validates before projecting; verify rechecks coverage, destination/absence metadata, author-row uniqueness, and attributed line/commit totals. These establish consistent accounting of the reconstructed ranges, not proof that every historical ref survived or every heuristic recovers the original workflow.
 
@@ -206,12 +214,11 @@ The current paths are not identical:
 
 | Activity | Identity resolution |
 | --- | --- |
-| Spine commit author | Curated email owner; otherwise a separate unresolved email identity. |
-| Coauthor | Curated email, then curated owner of the GitHub-bridged or no-reply login; otherwise unresolved normalized email. |
+| Commit author, coauthor and landed editor | Curated email owner, then curated owner of a GitHub bridge/no-reply login, then an independently observed account, otherwise the normalized address. |
 | GitHub activity | Login index, including explicit logins and usable bridge associations; otherwise unresolved login. |
-| Branch writer | Try known email/account identities with an existing published person row; otherwise emit a stable branch-only key and public label. |
+| Branch activity | Try known email/account identities with an existing published person row; otherwise emit a stable branch-only key and public label. |
 
-An unlisted commit-author email is not automatically merged through the broader coauthor resolver. Curation must add that alias to unify spine authorship. Branch-only writers stay visible on item pages without creating zero-activity people or inflating the active population. Their digest keys and labels are checked before publication; a truncated digest is not a proof against every possible collision.
+No display-name or employer matching. A declaration cannot establish a new account mapping. Branch-only writers stay visible on item pages without creating zero-activity people or inflating the active population. Their digest keys and labels are checked before publication; a truncated digest is not a proof against every possible collision.
 
 ### Affiliation is event-dated curation
 
@@ -230,7 +237,7 @@ Governance is a separate projection of `MAINTAINERS.md`. Exact `rosterNames` ali
 The [counting table](../README.md#how-we-count) names the public metrics. Their implementation units determine which operations are valid:
 
 - **Coauthor credits:** one `(commit, person)` after alias deduplication and canonical-author exclusion; never an extra authored commit or line allocation. Standalone, case-insensitive `Co-authored-by: Name <email>` declarations count anywhere in a squash message, not only Git's terminal trailer block. Matching is single-line; quoted/indented mentions do not count. A literal matching line inside a code fence does count because no Markdown parser is applied.
-- **Reviews:** raw submissions collapse first by PR/login, then by canonical person; retain the earliest submission and exclude self-review, including cross-account aliases. Attribution uses that counted submission's date.
+- **Reviews:** raw submissions collapse by PR and canonical person; retain the earliest submission and exclude self-review, including cross-account aliases. Attribution uses that counted submission's date.
 - **Comments:** timeline objects, inline objects, and non-empty review bodies are separate writing events. They are not round-collapsed; authors' own replies count. One review body counts once regardless of length.
 - **Proposals/outcomes:** one PR with `landed`, `open`, `declined`, or `withdrawn`. [`outcomeOf`](../scripts/lib/items.ts) identifies withdrawal by comparing the normalized closing and author logins, not a canonical-person join. An unknown closer remains declined. Acceptance excludes open and withdrawn items.
 - **Issues:** one filing per issue, independent of its later outcome.

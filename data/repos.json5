@@ -33,12 +33,8 @@
 // An editorial judgment, so it is hand-assigned here rather than inferred from a
 // repository name. A fourth class is a data edit, not a code change.
 //
-// `seed` names commits that imported existing work rather than authoring it —
-// bulk drops of 4,832 to 28,385 lines that would otherwise crown whoever ran
-// `git push` as the project's largest contributor. Hand-listed because the shape
-// is not detectable: ucp's root commit is a ZERO-line "Initial empty commit"
-// whose child carries the real 28,385-line import, so `--max-parents=0` finds
-// the wrong one. Their lines are still counted, and attributed to the import.
+// `seed` documents known imports. It does not change attribution or totals:
+// the normal commit and landed-line rules apply to imported text too.
 [
   { name: "ucp",         class: "spec",
     seed: ["5ea2729492fd8e81439c704c91f749667c265362"],

@@ -28,11 +28,11 @@ import {
 import { loadSealed, parseMode, pruneGenerated, summarize } from "./lib/acquisition.ts";
 import { attribute, isAvailable, validateBranches } from "./lib/branches.ts";
 import { authorPid, projectAuthors, type AuthorSources } from "./lib/authors.ts";
+import { addLines, receipts, zeroLines, type Lines, type Receipt } from "./lib/credits.ts";
 import { firstReviews } from "./lib/events.ts";
-import type { GitHubEvent } from "./lib/types.ts";
 import { outcomeOf } from "./lib/items.ts";
-import { coauthorCredits, emailIndex, emailPerson, loginIndex, slugify } from "./lib/identity.ts";
-import { displayName as nameFor, noreplyLogin } from "./lib/names.ts";
+import { coauthorCredits, identities, slugify } from "./lib/identity.ts";
+import { displayName as nameFor } from "./lib/names.ts";
 import { councilsBySlug, projectGovernance, rosterErrors, rosterIndex } from "./lib/roster.ts";
 
 type Field = (typeof GIT_FIELDS)[number] | (typeof GH_FIELDS)[number];
@@ -73,16 +73,7 @@ if (github && branches) {
 
 const knownOrgs = new Set(Object.keys(orgs));
 for (const [slug, c] of Object.entries(contributors)) validateSpans(slug, c, knownOrgs);
-const byEmail = emailIndex(contributors);
-const byLogin = github ? loginIndex(contributors, github.bridge) : new Map<string, string>();
-// Canonical person for a git address, used for co-authorship. Curated logins
-// (and, with the overlay, bridge-derived ones) join an unlisted address to its
-// owner, so an author's alternate address is recognized as the author.
-const personOfEmail = emailPerson(
-  byEmail,
-  github ? byLogin : loginIndex(contributors, {}),
-  (email) => github?.bridge[email]?.toLowerCase() ?? noreplyLogin(email),
-);
+const { byLogin, loginOf, pidOf, personOfEmail } = identities(contributors, github);
 
 const FIELDS: Field[] = [...GIT_FIELDS, ...(github ? GH_FIELDS : [])];
 type Metrics = Record<Field, number>;
@@ -223,10 +214,9 @@ function record(
 const resolve = (pid: string) => (pid.includes(":") ? undefined : contributors[pid]);
 
 for (const c of commits) {
-  const slug = byEmail.get(c.email);
-  const pid = slug ?? `email:${c.email}`;
+  const pid = personOfEmail(c.email);
   record(pid, orgAt(resolve(pid), c.date), c.repo, c.date, {
-    commits: 1, added: c.added, deleted: c.deleted, files: c.files,
+    commits: 1, files: c.files,
   }, { k: "commit", ref: c.sha, title: c.subject });
 
   /**
@@ -257,48 +247,18 @@ const unmappedLogins = new Map<string, Metrics>();
 
 /** Attribute one login's activity at the moment it happened. */
 function observe(who: string, repo: string, at: string, delta: Partial<Metrics>, ev?: Ev) {
-  const slug = byLogin.get(who);
-  const pid = slug ?? `login:${who}`;
+  const pid = pidOf(who);
   const date = at.slice(0, 10);
   record(pid, orgAt(resolve(pid), date), repo, date, delta, ev);
-  if (!slug) {
+  if (pid.startsWith("login:")) {
     const m = unmappedLogins.get(who) ?? zero();
     for (const [f, n] of Object.entries(delta)) add(m, f as Field, n!);
     unmappedLogins.set(who, m);
   }
 }
 
-// The collapse itself lives in lib/events.ts so `audit` ranks with the same
-// arithmetic. Raw submissions stay in pull-github.ts: revision cycles and
-// time-to-first-review are only recoverable if every submission survives.
-const firstReview = firstReviews(github?.events ?? []);
-
-/**
- * Collapsed a SECOND time, by person rather than by login.
- *
- * `reviews` has to mean "distinct items this PERSON reviewed", because the site
- * now divides it by the items they did not author -- a numerator counted in
- * logins over a denominator counted in people is not a share of anything. Three
- * contributors here carry two GitHub logins, so one of them reviewing under both
- * would have scored two reviews of one pull request, and the eligibility
- * containment `verify` asserts would only have caught it at saturation.
- *
- * The same collapse catches a self-review that `pull` cannot see: `self` is
- * decided there by comparing login strings, so reviewing your own pull request
- * from your other account is invisible at that layer and only resolvable here,
- * where identity is known. Zero of either case exist in the data today -- this
- * is the unit being made true by construction rather than by luck.
- */
-const pidOf = (login: string) => byLogin.get(login) ?? `login:${login}`;
-const byPerson = new Map<string, GitHubEvent>();
-for (const e of firstReview.values()) {
-  const author = github?.items?.[`${e.repo}#${e.number}`]?.author;
-  if (author && pidOf(author) === pidOf(e.login)) continue;
-  const key = `${e.repo}#${e.number}:${pidOf(e.login)}`;
-  const prev = byPerson.get(key);
-  if (!prev || e.at < prev.at) byPerson.set(key, e);
-}
-for (const e of byPerson.values()) {
+const reviews = firstReviews(github?.events ?? [], pidOf, (key) => github?.items[key]?.author);
+for (const e of reviews.values()) {
   observe(e.login, e.repo, e.at, { reviews: 1 }, { k: "review", ref: e.number, id: e.id });
 }
 
@@ -363,27 +323,47 @@ for (const item of Object.values(github?.items ?? {})) {
     { k: item.kind === "issue" ? "issue" : "proposed", ref: item.number });
 }
 
+// Wait until every participant is known. A private branch address alone
+// should not create a public profile. Separate missing Git evidence from an
+// editor whose address is not linked to any measured participant.
+const landed = receipts(commits, branches ?? [], (email) => {
+  const pid = personOfEmail(email);
+  return buckets.person.has(pid) || resolve(pid) ? pid : undefined;
+});
+const byItem = new Map<string, Receipt>();
+const lineGaps: Record<string, Lines> = {};
+for (const c of commits) {
+  const delivery = landed.get(c);
+  if (!delivery) {
+    const pid = personOfEmail(c.email);
+    record(pid, orgAt(resolve(pid), c.date), c.repo, c.date, { added: c.added, deleted: c.deleted });
+    continue;
+  }
+  const { key, receipt } = delivery;
+  byItem.set(key, receipt);
+  const gap = lineGaps[c.repo] ??= zeroLines();
+  addLines(gap, receipt.unresolved);
+  addLines(gap, receipt.unlinked);
+  for (const [pid, added, deleted] of receipt.writers) {
+    record(pid, orgAt(resolve(pid), c.date), c.repo, c.date, { added, deleted });
+  }
+}
+
 // Name votes: every git author name each pid committed under. The precedence
 // that turns these and the other public sources into one label is in
 // lib/names.ts, where a test pins it.
 const nameVotes = new Map<string, Map<string, number>>();
 for (const c of commits) {
-  const pid = byEmail.get(c.email) ?? `email:${c.email}`;
+  const pid = personOfEmail(c.email);
   if (!nameVotes.has(pid)) nameVotes.set(pid, new Map());
   const v = nameVotes.get(pid)!;
   v.set(c.name, (v.get(c.name) ?? 0) + 1);
 }
-// Display only, and deliberately NOT `byLogin` in git-only mode: there the
-// overlay's bridge is unsealed and unread, but a login a curated record claims
-// by hand is still that record's, so a no-reply address can still find its name.
-const nameLogins = github ? byLogin : loginIndex(contributors, {});
 const displayName = (pid: string) => nameFor(pid, {
   curated: (slug) => contributors[slug]?.name || undefined,
   votes: nameVotes,
-  // The commit->account bridge first, as GitHub states it; then the login GitHub
-  // minted into its own no-reply address.
-  loginOf: (email) => github?.bridge[email]?.toLowerCase() ?? noreplyLogin(email),
-  slugOf: (login) => nameLogins.get(login),
+  loginOf,
+  slugOf: (login) => byLogin.get(login),
   profileName: (login) => github?.profiles[login]?.name,
 });
 
@@ -426,7 +406,7 @@ const orgPeopleRows = [...buckets.personOrgRepo].map(([k, m]) => {
 });
 
 const loginsFor = new Map<string, string[]>();
-for (const [who, slug] of byLogin) {
+if (github) for (const [who, slug] of byLogin) {
   if (!loginsFor.has(slug)) loginsFor.set(slug, []);
   loginsFor.get(slug)!.push(who);
 }
@@ -529,7 +509,9 @@ const summary = {
         ),
       }
     : null,
-  totals: Object.fromEntries(FIELDS.map((f) => [f, sumField(buckets.org, f)])),
+  lineGaps: github ? lineGaps : undefined,
+  totals: Object.fromEntries(FIELDS.map((f) => [f, sumField(buckets.org, f) +
+    (f === "added" || f === "deleted" ? Object.values(lineGaps).reduce((n, gap) => n + gap[f], 0) : 0)])),
   people: personRows.filter((r) => r.org !== "bot").length,
   orgs: orgRows.filter((r) => isAttributed(r.org)).length,
   coverage: coverageFor("commits"),
@@ -641,9 +623,7 @@ if (github && branches) {
   // overlay activity is shown under a public `branch-<digest>` key and a label,
   // and adds nothing to any population or total.
   const authorSrc: AuthorSources = {
-    curatedByEmail: (email) => byEmail.get(email),
-    loginOf: (email) => github.bridge[email]?.toLowerCase() ?? noreplyLogin(email),
-    curatedByLogin: (login) => byLogin.get(login),
+    personOfEmail, loginOf,
     published: (pid) => slugOf.get(pid),
   };
   // Git author names on branch commits, voted per identity, for labels only;
@@ -669,7 +649,7 @@ if (github && branches) {
   const itemRows: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(github.items)) {
     const branch = byNumber.get(key);
-    const authorPid = item.author ? (byLogin.get(item.author.toLowerCase()) ?? `login:${item.author}`) : null;
+    const authorPid = item.author ? pidOf(item.author) : null;
     const row: Record<string, unknown> = {
       k: item.kind,
       s: outcomeOf(item),
@@ -684,6 +664,8 @@ if (github && branches) {
       row.u = branch.reason;
     } else if (branch) {
       row.d = branch.dest;
+      const landing = byItem.get(key);
+      if (landing) row.l = { ...landing, writers: landing.writers.map(([pid, a, d]) => [slugOf.get(pid)!, a, d]) };
       if (branch.via !== null) row.v = branch.via;
       // [slug, added, deleted, commits] or, for a branch-only author,
       // [branch-<digest>, added, deleted, commits, label]. Emitted for every
@@ -736,9 +718,9 @@ if (github) {
     // Resolved at the event instant, sliced to a calendar date the same way
     // `observe` does: spans are YYYY-MM-DD and compared lexicographically, so
     // handing them a full timestamp would work only by accident of prefixing.
-    orgOf: (login, at) => orgAt(resolve(byLogin.get(login) ?? `login:${login}`), at.slice(0, 10)),
+    orgOf: (login, at) => orgAt(resolve(pidOf(login)), at.slice(0, 10)),
     slugOf: (login) => {
-      const pid = byLogin.get(login) ?? `login:${login}`;
+      const pid = pidOf(login);
       return slugOf.get(pid) ?? pid;
     },
   });

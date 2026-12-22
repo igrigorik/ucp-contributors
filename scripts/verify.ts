@@ -14,12 +14,17 @@
 // public page", which is a different question from "did the arithmetic add up".
 import { existsSync, readFileSync } from "node:fs";
 import { checkDerived, FULL_ONLY_GENERATED, loadSealed, parseMode, type Sealed } from "./lib/acquisition.ts";
-import { loadContributors, loadCouncil, loadRepos, p } from "./lib/data.ts";
+import { loadCommits, loadContributors, loadCouncil, loadGitHub, loadRepos, p } from "./lib/data.ts";
 import { councilsBySlug, projectGovernance, rosterIndex, type PublishedGovernance } from "./lib/roster.ts";
+import { isDeepStrictEqual } from "node:util";
+import { addLines, receipts, zeroLines, type Lines, type Receipt } from "./lib/credits.ts";
+import { orgAt } from "./lib/affiliation.ts";
+import { identities } from "./lib/identity.ts";
+import { heartbeat } from "./lib/heartbeat.ts";
 import { firstReviews } from "./lib/events.ts";
 import { outcomeOf } from "./lib/items.ts";
 import { attribute, DESTS, isAvailable, UNAVAILABLE_REASONS, validateBranches } from "./lib/branches.ts";
-import { BRANCH_KEY, castTotals, INTERNAL_ID, type CastRow } from "./lib/authors.ts";
+import { BRANCH_KEY, castTotals, INTERNAL_ID, projectAuthors, type AuthorSources, type CastRow } from "./lib/authors.ts";
 import { noreplyLogin } from "./lib/names.ts";
 import type { BranchRecord, GitHubEvent, Item } from "./lib/types.ts";
 // The vocabulary the site itself renders from, so these checks cannot drift from
@@ -35,7 +40,7 @@ const check = (ok: boolean, msg: string) => {
 
 const read = <T>(rel: string): T => JSON.parse(readFileSync(p(rel), "utf8")) as T;
 
-const need = ["site/data/summary.json", "site/data/orgs.json", "site/data/people.json", "site/data/governance.json"];
+const need = ["summary", "orgs", "repos", "org-people", "people", "governance", "events"].map((f) => `site/data/${f}.json`);
 for (const f of need) {
   if (!existsSync(p(f))) {
     console.error(`verify: ${f} is missing — run \`bun run derive\` first`);
@@ -58,6 +63,9 @@ try {
   process.exit(2);
 }
 const mode = sealed.mode;
+const overlay = loadGitHub(mode);
+const owners = loadContributors();
+const { personOfEmail, loginOf, pidOf } = identities(owners, overlay);
 
 const shippedGovernance = read<PublishedGovernance>("site/data/governance.json");
 
@@ -71,6 +79,7 @@ type PersonRow = Row & {
 const summary = read<{
   acquisition?: unknown;
   totals: Record<string, number>;
+  lineGaps?: Record<string, Lines>;
   github: unknown;
   people: number;
   repos: string[];
@@ -114,39 +123,73 @@ if (existsSync(p("raw/commits.jsonl"))) {
     sum(orgs, "commits") === lines.length,
     `commit total ${sum(orgs, "commits")} != ${lines.length} raw commits`,
   );
-  // Co-authorship is counted per (commit, canonical person), so the recount
-  // resolves every declared address to a person before counting.
-  //
-  // Recomputed here from curated records and the sealed bridge, NOT through
-  // derive's helper, so a regression in that helper disagrees with this count:
-  // a declaration credits its person once per commit, never the commit's author
-  // under any of their addresses, and never a second alias of someone already
-  // credited. Unresolved addresses are people keyed by their normalized text.
-  const contributorsForCo = loadContributors();
-  const coEmail = new Map<string, string>();
-  const coLogin = new Map<string, string>();
-  for (const [slug, c] of Object.entries(contributorsForCo)) {
-    for (const e of c.emails ?? []) coEmail.set(e.trim().toLowerCase(), slug);
+  // Use the shared identity policy, but recount co-author distinctness from
+  // the declarations independently of derive's coauthorCredits.
+  // Rebuild the landing ledger from the sealed source commits. Compare keys,
+  // not just sums: assigning one editor's deletions to another balances too.
+  const raw = loadCommits();
+  const records = mode === "full" ? readFileSync(p("raw/branches.jsonl"), "utf8").trim().split("\n")
+    .filter(Boolean).map((s) => JSON.parse(s) as BranchRecord) : [];
+  const publicId = new Map(people.map((r) => [String(r.id), r.slug]));
+  const atLanding = receipts(raw, records, (email) => {
+    const id = personOfEmail(email);
+    return publicId.has(id) || owners[id] ? id : undefined;
+  });
+  const items = overlay ? read<Record<string, { l?: Receipt; w?: CastRow[] }>>("site/data/items.json") : {};
+  const cells = new Map<string, Lines>();
+  const gaps: Record<string, Lines> = {};
+  for (const c of raw) {
+    const landing = atLanding.get(c);
+    const book = (pid: string, added: number, deleted: number) => {
+      const key = JSON.stringify([pid, orgAt(owners[pid], c.date), c.repo]);
+      if (!cells.has(key)) cells.set(key, zeroLines());
+      addLines(cells.get(key)!, { added, deleted });
+    };
+    if (!landing) { book(personOfEmail(c.email), c.added, c.deleted); continue; }
+    const { key, receipt } = landing;
+    const gap = gaps[c.repo] ??= zeroLines();
+    addLines(gap, receipt.unresolved);
+    addLines(gap, receipt.unlinked);
+    for (const [pid, a, d] of receipt.writers) book(pid, a, d);
+    const writers = receipt.writers.map(([pid, a, d]) => [publicId.get(pid), a, d]);
+    check(isDeepStrictEqual(items[key]?.l, { ...receipt, writers }), `${key}: landing editor receipt differs from raw`);
   }
-  const coBridge = mode === "full" && existsSync(p("raw/logins.json"))
-    ? read<Record<string, string>>("raw/logins.json") : {};
-  const strip = (l: string) => l.trim().toLowerCase().replace(/\[bot\]$/, "");
-  for (const [e, l] of Object.entries(coBridge)) {
-    const owner = coEmail.get(e.trim().toLowerCase());
-    if (owner) coLogin.set(strip(l), owner);
-  }
-  for (const [slug, c] of Object.entries(contributorsForCo)) {
-    for (const l of c.logins ?? []) coLogin.set(strip(l), slug); // explicit wins
-  }
-  const coPerson = (raw: string) => {
-    const e = raw.trim().toLowerCase();
-    const login = coBridge[e] ?? noreplyLogin(e);
-    return coEmail.get(e) ?? (login ? coLogin.get(strip(login)) : undefined) ?? `email:${e}`;
+  check(Object.values(items).filter((i) => i.l !== undefined).length === atLanding.size, "unexpected landing receipt");
+  check(isDeepStrictEqual(summary.lineGaps, overlay ? gaps : undefined), "per-repository unassigned line counts differ");
+  const authorSrc: AuthorSources = {
+    personOfEmail, loginOf, published: (id) => publicId.get(id),
   };
+  for (const b of records.filter(isAvailable)) {
+    const key = `${b.repo}#${b.number}`;
+    const expected = projectAuthors(attribute(b), authorSrc, () => "").map((w) => w.slice(0, 4));
+    const got = (items[key]?.w ?? []).map((w) => w.slice(0, 4));
+    check(isDeepStrictEqual(got, expected), `${key}: branch writer assignment differs from raw`);
+  }
+  const actual = read<Row[]>("site/data/org-people.json");
+  for (const row of actual) {
+    const key = JSON.stringify([row.id, row.org, row.repo]);
+    const want = cells.get(key) ?? zeroLines();
+    check(row.added === want.added && row.deleted === want.deleted, `wrong line credit: ${key}`);
+    cells.delete(key);
+  }
+  check(!cells.size, `missing line-credit cells: ${cells.size}`);
+  for (const side of ["added", "deleted"] as const) {
+    check(summary.totals[side] === raw.reduce((n, c) => n + c[side], 0), `${side} differs from raw numstat`);
+    for (const [scope, rows, match] of [
+      ["person", people, (a: Row, r: Row) => a.id === r.id],
+      ["organization", orgs, (a: Row, r: Row) => a.org === r.org],
+      ["repository organization", repoRows, (a: Row, r: Row) => a.org === r.org && a.repo === r.repo],
+      ["person repository", people.flatMap((p) => (p.repos ?? []).map((r): Row => ({ ...r, id: p.id }))),
+        (a: Row, r: Row) => a.id === r.id && a.repo === r.repo],
+    ] as const) {
+      for (const row of rows) check(row[side] === sum(actual.filter((a) => match(a, row)), side),
+        `${scope} ${side} mismatch for ${row.id ?? row.org} in ${row.repo ?? "project"}`);
+    }
+  }
   const rawCo = lines.reduce((t, l) => {
     const c = JSON.parse(l) as { email: string; coauthors?: string[] };
-    const author = coPerson(c.email);
-    const people = new Set((c.coauthors ?? []).map(coPerson));
+    const author = personOfEmail(c.email);
+    const people = new Set((c.coauthors ?? []).map(personOfEmail));
     people.delete(author);
     return t + people.size;
   }, 0);
@@ -167,8 +210,9 @@ for (const f of Object.keys(summary.totals)) {
     `${f}: orgs sum ${sum(orgs, f)} != people sum ${sum(people, f)}`,
   );
   check(
-    summary.totals[f] === sum(orgs, f),
-    `${f}: summary total ${summary.totals[f]} != orgs sum ${sum(orgs, f)}`,
+    summary.totals[f] === sum(orgs, f) + (f === "added" || f === "deleted"
+      ? Object.values(summary.lineGaps ?? {}).reduce((t, g) => t + g[f], 0) : 0),
+    `${f}: summary total does not balance against organizations plus unresolved credit`,
   );
 }
 
@@ -793,7 +837,33 @@ if (mode === "full" && summary.github !== null && existsSync(p("raw/github.jsonl
     const items = Object.values(read<Record<string, Item>>("raw/items.json"));
 
     // Reviews: distinct (PR, reviewer) pairs, self-reviews dropped.
-    const rawReviews = firstReviews(events).size;
+    const reviews = firstReviews(events, pidOf, (key) => overlay?.items[key]?.author);
+    const rawReviews = reviews.size;
+    // A reassignment within an org, or dropping a review anchor, preserves
+    // every total. Compare the multiset keyed by actor, date and source.
+    const slugs = new Map(people.map((row) => [row.id, row.slug]));
+    const expected: string[] = [];
+    const activity = (kind: string, login: string, repo: string, n: number, at: string, id?: number) => {
+      const pid = pidOf(login), day = at.slice(0, 10);
+      expected.push(JSON.stringify([kind, slugs.get(pid), orgAt(owners[pid], day), repo, n, day, id]));
+    };
+    for (const e of reviews.values()) activity("review", e.login, e.repo, e.number, e.at, e.id);
+    for (const e of events) {
+      if (e.kind === "review" && !e.chars) continue;
+      const k = e.kind === "review" ? "reviewnote" : e.kind === "review_comment" ? "reviewcomment" : "comment";
+      activity(k, e.login, e.repo, e.number, e.at, e.id);
+    }
+    for (const i of items) if (i.author) activity(i.kind === "pr" ? "proposed" : "issue", i.author, i.repo, i.number, i.at);
+    const shipped = read<{ events: Row[] }>("site/data/events.json").events
+      .filter((e) => typeof e.ref === "number")
+      .map((e) => JSON.stringify([e.k, e.p, e.o, e.r, e.ref, e.d, e.i]));
+    check(isDeepStrictEqual(expected.sort(), shipped.sort()), "GitHub event attribution or anchor differs from raw");
+    const report = heartbeat({ items, events,
+      orgOf: (login, at) => orgAt(owners[pidOf(login)], at.slice(0, 10)),
+      slugOf: (login) => slugs.get(pidOf(login)) ?? pidOf(login),
+    });
+    check(isDeepStrictEqual(read("site/data/heartbeat.json"), JSON.parse(JSON.stringify(report))),
+      "Heartbeat differs from sealed items and events");
     // Comments: both objects count as commenting, so both raw kinds sum into one
     // metric. Named from the raw vocabulary (`review_comment`) rather than the
     // log's (`reviewcomment`) — they are deliberately different spellings and

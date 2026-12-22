@@ -15,9 +15,18 @@ import type { BranchCommit } from "./types.ts";
 
 const MAX_BUFFER = 512 * 1024 * 1024;
 
-/** Run git and return stdout; throw, with stderr, on any non-zero exit. Never prints. */
+// Measure without the operator's attributes, mailmap, textconv or diff
+// preferences. Transport (clone/fetch) still needs local URL configuration.
+const MEASURE = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1", LC_ALL: "C" };
+
+// Histogram and Myers differed on 119 commits at identical heads.
+const DIFF_CONFIG = ["-c", "diff.algorithm=myers", "-c", "diff.renames=true",
+  "-c", "diff.renameLimit=0", "-c", "diff.context=3", "-c", "core.quotePath=false"];
+
 export const git = (dir: string, args: string[]): string =>
-  execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", [...DIFF_CONFIG, ...args], { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER,
+    env: args[0] === "fetch" ? process.env : MEASURE, stdio: ["ignore", "pipe", "pipe"] });
 
 /**
  * A yes/no git question. Exit 0 is yes and exit 1 is no -- the documented
@@ -98,8 +107,8 @@ export const prRef = (number: number) => `refs/remotes/pr/${number}`;
 export function patchIds(dir: string, revs: string[]): Map<string, string> {
   const out = execFileSync(
     "bash",
-    ["-c", `set -o pipefail; git log -p --no-merges --format='%H' ${revs.map((r) => `'${r}'`).join(" ")} | git patch-id --stable`],
-    { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"] },
+    ["-c", `set -o pipefail; git ${DIFF_CONFIG.join(" ")} log --no-ext-diff --no-textconv -p --no-merges --format='%H' ${revs.map((r) => `'${r}'`).join(" ")} | git patch-id --stable`],
+    { cwd: dir, encoding: "utf8", maxBuffer: MAX_BUFFER, env: MEASURE, stdio: ["ignore", "pipe", "pipe"] },
   );
   const byCommit = new Map<string, string>();
   for (const line of out.split("\n")) {
@@ -120,10 +129,9 @@ const LOG_FORMAT = "%x00%H%x01%aE%x01%aN%x01%aI";
  * and for a delivery it also emptied the range that decides which other pull
  * requests are its components.
  */
-export function branchCommits(dir: string, number: number, base: string): BranchCommit[] {
-  const ref = prRef(number);
+export function branchCommits(dir: string, number: number, base: string, ref = prRef(number)): BranchCommit[] {
   if (!hasRef(dir, ref)) throw new Error(`#${number}: head ref ${ref} is missing in ${dir}, so its branch cannot be walked`);
-  const out = git(dir, ["log", "--no-merges", `--format=${LOG_FORMAT}`, "--numstat", ref, "--not", base]);
+  const out = git(dir, ["log", "--no-ext-diff", "--no-textconv", "--no-merges", `--format=${LOG_FORMAT}`, "--numstat", ref, "--not", base]);
   const commits: BranchCommit[] = [];
   for (const chunk of out.split("\0")) {
     if (!chunk.trim()) continue;

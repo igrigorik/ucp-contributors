@@ -123,6 +123,8 @@ const setParam = (key, value) => {
   // A user interacting with a loading view takes precedence over a pending jump.
   pendingSection = null;
   const { path, params } = hashParts();
+  if (value && key === "repo") params.delete("class");
+  if (value && key === "class") params.delete("repo");
   if (value && value !== paramDefault(key)) params.set(key, value);
   else params.delete(key);
   const qs = params.toString();
@@ -220,7 +222,7 @@ const membersOf = (org, repos = null) =>
  * pipeline kind was counted in the log's "all (N)" and missing from the filter
  * that claims to list every kind: a filter hiding its own alternatives.
  */
-const KINDS = EVENT_KINDS.map((k) => k.kind);
+const KINDS = ["comments", ...EVENT_KINDS.map((k) => k.kind)];
 // The kinds that sum into the `comments` metric, derived from the one table that
 // declares the kind->metric mapping.
 const COMMENT_KINDS = new Set(EVENT_KINDS.filter((k) => k.field === "comments").map((k) => k.kind));
@@ -316,7 +318,8 @@ function activityLog({ match, base, repo, kind, showWho = false, showRepo = true
   const mine = log.events.filter(match);
   const counts = {};
   for (const e of mine) counts[e.k] = (counts[e.k] ?? 0) + 1;
-  const rows = kind ? mine.filter((e) => e.k === kind) : mine;
+  counts.comments = [...COMMENT_KINDS].reduce((sum, k) => sum + (counts[k] ?? 0), 0);
+  const rows = !kind ? mine : mine.filter((e) => kind === "comments" ? COMMENT_KINDS.has(e.k) : e.k === kind);
 
   // A bare label, not a bar: table() renders it inside the bar it owns, beside
   // that table's search box, so the two controls that narrow this log sit
@@ -330,9 +333,9 @@ function activityLog({ match, base, repo, kind, showWho = false, showRepo = true
         },
       },
         el("option", { value: "", selected: kind ? null : "" }, `all (${fmt(mine.length)})`),
-        ...KINDS.filter((k) => counts[k]).map((k) =>
+        ...KINDS.filter((k) => counts[k] || k === kind).map((k) =>
           el("option", { value: k, selected: kind === k ? "" : null },
-            `${KIND_LABEL[k] ?? k} (${fmt(counts[k])})`))));
+            `${k === "comments" ? "all comments" : KIND_LABEL[k] ?? k} (${fmt(counts[k] ?? 0)})`))));
 
   if (!rows.length) {
     // Wrapped here because there is no table to hold the bar, and the kind pick
@@ -630,7 +633,7 @@ const personLink = (p) =>
   el("a", { class: "link", href: `#/person/${p.slug}` }, p.name);
 
 const repoTotal = (repo, field) =>
-  repoOrgs.filter((x) => x.repo === repo).reduce((n, x) => n + x[field], 0);
+  repoOrgs.filter((x) => x.repo === repo).reduce((n, x) => n + x[field], summary.lineGaps?.[repo]?.[field] ?? 0);
 
 /**
  * The `595 commits` clause of a table's note, or null when the table is sorted by
@@ -651,11 +654,29 @@ const countAnd = (n, noun, total) =>
 
 // ------------------------------------------------------------------- views
 
+// Unassigned edits count once in project/repository totals, never as a
+// synthetic person. Include them in line-share denominators too.
+function lineGaps(repos) {
+  const gaps = { added: 0, deleted: 0 };
+  for (const repo of repos ?? summary.repos) {
+    const row = summary.lineGaps?.[repo];
+    if (row) { gaps.added += row.added; gaps.deleted += row.deleted; }
+  }
+  return gaps;
+}
+function lineNote(gaps) {
+  if (!summary.github) return el("p", { class: "note" }, "Git-only snapshot: lines follow commit authors; PR branches were not traced.");
+  if (!gaps.added && !gaps.deleted) return null;
+  return el("p", { class: "note" }, `Includes +${fmt(gaps.added)} / −${fmt(gaps.deleted)} without a resolved editor profile. ` +
+    "These lines count toward the total, not toward a person or organization.");
+}
+
 function orgsView() {
   const m = focus("orgs");
   const only = scopedRepos();
   const rows = repoOrgs.filter((r) => !only || only.includes(r.repo));
-  const total = m ? rows.reduce((n, r) => n + r[m], 0) : 0;
+  const gaps = lineGaps(only);
+  const total = m ? rows.reduce((n, r) => n + r[m], gaps[m] ?? 0) : 0;
   // Ranked rows are NAMED organizations only. Unknown, undisclosed, independent
   // and automation are display buckets, not organizations: they stay in the
   // project totals and the share denominator below, and keep their own report
@@ -685,7 +706,7 @@ function orgsView() {
   // because `acceptance()` derives it from the landed/declined it is handed --
   // it is only a stored rate that cannot be re-scoped.
   const project = Object.fromEntries(
-    FIELDS.map((f) => [f, rows.reduce((n, r) => n + r[f], 0)]));
+    FIELDS.map((f) => [f, rows.reduce((n, r) => n + r[f], gaps[f] ?? 0)]));
 
   return [
     sectionHeading(state.repo ? state.repo
@@ -695,11 +716,13 @@ function orgsView() {
     // the ordinary notes, which state this scope's share OF the project and stay
     // true when the scope narrows.
     statGroups(project, !isScoped()),
+    lineNote(gaps),
     table([
-      { key: "name", label: "Organization", cell: orgCell },
+      { key: "name", label: "Organization", cell: (r) => orgCell(r, state.repo) },
       { key: "people", label: "Contributors", n: true },
       ...metricCols({ active: m, accepted: !!summary.github,
-        share: m && { of: "project", total: () => total } }),
+        commentsHref: state.cls ? null : (r) => reportPath(`org/${r.org}`, { repo: state.repo, kind: "comments" }),
+        share: m && { of: state.repo || CLASS_LABEL[state.cls] || "project", total: () => total } }),
     ], merged, "orgs", { rowKey: (r) => r.org,
       title: state.repo ? `Organizations in ${state.repo}`
            : state.cls ? `Organizations — ${CLASS_LABEL[state.cls].toLowerCase()}`
@@ -737,12 +760,17 @@ function reposView() {
     (!state.org || r.org === state.org) && (!state.cls || classOf(r.repo) === state.cls));
   const merged = rollup(rows, (r) => r.repo, FIELDS).map((r) => {
     const inRepo = repoOrgs.filter((x) => x.repo === r._key);
+    const gaps = lineGaps([r._key]);
+    if (!state.org) {
+      r.added += gaps.added;
+      r.deleted += gaps.deleted;
+    }
     const real = inRepo.filter((x) => isAttributed(x.org));
     const realTotal = real.reduce((n, x) => n + x[am], 0);
     // HUMAN activity, the published coverage denominator: automation is neither
     // attributed nor unattributed, so counting it here understated attribution
     // in any repository with a busy bot (99/160 printed where 99/110 is true).
-    const repoTotal = inRepo.filter((x) => x.org !== "bot").reduce((n, x) => n + x[am], 0);
+    const repoTotal = inRepo.filter((x) => x.org !== "bot").reduce((n, x) => n + x[am], gaps[am] ?? 0);
     return {
       repo: r._key, ...r,
       class: classOf(r._key),
@@ -769,9 +797,9 @@ function reposView() {
       { key: "class", label: "Kind", text: (r) => CLASS_LABEL[r.class] ?? "\u2014",
         help: "Specification, the tooling that operates on it, or an " +
               "implementation that consumes it. Hand-assigned in data/repos.json5." },
-      { key: "orgCount", label: "Orgs", n: true },
+      !state.org && { key: "orgCount", label: "Orgs", n: true },
       ...metricCols({ active: m }),
-      { key: "attributed", label: "Attributed", n: true, sortKey: (r) => r.attributedShare,
+      !state.org && { key: "attributed", label: "Attributed", n: true, sortKey: (r) => r.attributedShare,
         help: `Share of human ${METRICS[am]} credited to a named organization. ` +
               "Independent, undisclosed and unknown count against it; automation is " +
               "excluded from both sides." },
@@ -808,8 +836,9 @@ function peopleView() {
       // default (search what the column shows) would have quietly dropped the
       // only way to look someone up by the address on their commits.
       { key: "name", label: "Name", cell: personLink,
-        text: (p) => [p.name, ...p.emails].join(" ") },
-      !state.org && { key: "orgName", label: "Organization",
+        text: (p) => [p.name, p.slug, ...p.emails, ...p.logins.map((l) => `@${l}`)].join(" ") },
+      !state.org && { key: "orgName", label: "Latest affiliation",
+        help: "The latest recorded affiliation. Counts include all affiliations active at the time of each event.",
         cell: (p) => orgCell({ org: p.org, name: p.orgName }) },
       // `accepted` is a RATE, and a rate cannot be summed across repositories the
       // way the volume columns can, so it leaves whenever a scope is on.
@@ -876,6 +905,7 @@ function orgView(id, segs = []) {
       ...metricCols({
         active: mRepos,
         accepted: !!summary.github,
+        commentsHref: (r) => reportPath(`org/${id}`, { repo: r.repo, kind: "comments" }),
         share: mRepos && { of: "repo", total: (r) => repoTotal(r.repo, mRepos) },
       }),
     ], all, `org-repos:${id}`, { rowKey: (r) => r.repo, title: "By repository",
@@ -931,8 +961,9 @@ function repoView(id, segs = []) {
   if (!all.length) return [el("p", { class: "empty" }, `No repository \u201c${id}\u201d.`)];
 
   const kind = segs.find((s) => KINDS.includes(s)) ?? null;
+  const gaps = lineGaps([id]);
   const totals = Object.fromEntries(
-    FIELDS.map((f) => [f, all.reduce((n, r) => n + r[f], 0)]));
+    FIELDS.map((f) => [f, all.reduce((n, r) => n + r[f], gaps[f] ?? 0)]));
 
   const mine = orgPeople.filter((r) => r.repo === id);
   // Distinct heads, not rows: an organization's contributor count must not
@@ -951,6 +982,7 @@ function repoView(id, segs = []) {
   // here, so the organization cell resolves from `row.org` through orgName().
   const members = mine.map((r) => ({ ...byId.get(r.id), ...r }));
   const heads = new Set(members.map((r) => r.id)).size;
+  const named = orgRows.filter((r) => isAttributed(r.org)).length;
 
   // One per table: the denominator is the repository total of whichever field
   // that table is ordered by, and the two tables can now be ordered differently.
@@ -969,13 +1001,15 @@ function repoView(id, segs = []) {
         url.replace(/^https?:\/\/github\.com\//, ""))),
     el("p", { class: "scope" },
       `${fmt(heads)} ${plural(heads, "contributor")} \u00b7 ` +
-      `${orgRows.length} ${plural(orgRows.length, "organization")}`),
+      `${named} named ${plural(named, "organization")}`),
     statGroups(totals),
+    lineNote(gaps),
 
     table([
       orgCol,
       { key: "people", label: "Contributors", n: true },
-      ...metricCols({ active: mOrgs, accepted: !!summary.github, share: shareOf(mOrgs) }),
+      ...metricCols({ active: mOrgs, accepted: !!summary.github, share: shareOf(mOrgs),
+        commentsHref: (r) => reportPath(`org/${r.org}`, { repo: id, kind: "comments" }) }),
     ], orgRows, `repo-orgs:${id}`, { rowKey: (r) => r.org, title: "By organization", controls: controls() }),
 
     // Heads, not rows — see below.
@@ -1007,20 +1041,35 @@ function repoView(id, segs = []) {
 }
 
 /**
- * One pull request or issue: the receipt that makes every aggregate auditable.
- *
- * ONE combined cast table, not two. Writing, reviewing and commenting are three
- * ways of taking part in the same thing, and splitting them into three tables
- * makes the most interesting fact -- that one person did two of them -- something
- * the reader has to reconstruct by scanning for a repeated name. `role` carries
- * the booleans as text for the same reason: three tick columns render a matrix
- * the eye has to decode, where a comma-joined phrase reads in one pass.
- *
- * The cast is assembled from BOTH lazy files. events.json owns reviews and
- * comments -- it already counts them for every other page, and a second count
- * here could disagree with the first -- while items.json owns the item's facts
- * and the branch attribution that no other page can supply.
+ * Only the landed edits feed aggregate lines. Keep cumulative branch work
+ * separate: it includes revisions and has different generated-file filters.
  */
+function landingView(repo, key, landing) {
+  if (!landing) return [];
+  const rows = landing.writers.map(([slug, added, deleted]) =>
+    ({ slug, name: bySlug.get(slug).name, added, deleted }));
+  for (const [name, gap] of [["Unresolved edit", landing.unresolved], ["Editor without a profile", landing.unlinked]]) {
+    if (gap.added || gap.deleted) rows.push({ name, ...gap });
+  }
+  for (const row of rows) row.touched = row.added + row.deleted;
+  const totals = (f) => fmt(rows.reduce((n, r) => n + r[f], 0));
+  const active = (state.s["item-lines"] ?? "-touched").replace(/^-/, "");
+  return [
+    el("p", { class: "scope" }, `Default branch · +${totals("added")} / −${totals("deleted")} · ${totals("touched")} lines touched`),
+    rows.length > 0 && table([
+      { key: "name", label: "Editor", cell: (r) => r.slug ? personLink(r) : r.name },
+      ...[["added", "Added"], ["deleted", "Removed"], ["touched", "Touched"]].map(([key, label]) =>
+        ({ key, label, n: true, bar: active === key })),
+    ], rows, `item-lines:${key}`, { title: "Edits at landing", rowKey: (r) => r.slug ?? r.name,
+      dflt: { key: "touched", dir: -1 } }),
+    el("p", { class: "note" },
+      "A replacement counts as one removal and one addition. Only linked editors receive profile credit. ",
+      ...(landing.components.length ? ["Traced through ", ...landing.components.flatMap((n, i) => [
+        i ? ", " : "", el("a", { class: "link", href: `#/pr/${repo}/${n}` }, `#${n}`),
+      ]), "."] : [])),
+  ];
+}
+
 function itemView(repo, segs = []) {
   const number = segs[0];
   const key = `${repo}#${number}`;
@@ -1043,37 +1092,19 @@ function itemView(repo, segs = []) {
   const url = summary.repoUrls?.[repo];
   const href = url ? `${url}/${isPr ? "pull" : "issues"}/${number}` : null;
 
-  /**
-   * `dest` is the whole reason this page can be trusted, so it is stated in
-   * words rather than left implicit in a missing column.
-   *
-   * A pull request marked landed landed SOMEWHERE, and only 254 of ucp's 299
-   * reached the default branch. The other three fates each have a page worth
-   * rendering -- a review on a stack component is a real review -- but none of
-   * them may contribute lines to any total, and a reader looking at a cast table
-   * full of line counts deserves to know which of those they are reading.
-   */
+  // A merged PR need not have reached the default branch. Link to its
+  // immediate carrier, not a guess at the final destination.
   const DEST_NOTE = {
     // The carrier is a LINK, not a bare "#589". It is the one place a reader can
     // go to see where this work actually ended up, and a page that names a
     // destination it will not take you to is the same defect as an event row
     // linking to the top of a 90-comment thread.
-    component: (v) => ["Merged into ",
+    component: (v) => ["This branch was part of ",
       el("a", { class: "link", href: `#/pr/${repo}/${v}` }, `#${v}`),
-      ", not to the default branch. Its lines reach the default branch inside that pull " +
-      "request and are counted there, so they are shown here but excluded from every total."],
-    // A branch name, not an item, so there is nothing on this site to link to.
-    sidebranch: (v) => [`Landed on ${v}, not the default branch. The lines replay work ` +
-      `already counted where it first landed, so they are excluded from every total. The ` +
-      `review is not a replay and is counted normally.`],
-    // Two populations share this class: merges orphaned when history was rewritten
-    // at publication, whose content survives inside the seed commit, and stack
-    // components whose target branch was later deleted or rewritten. The note is
-    // the sentence true of both.
-    unreachable: () => ["Reachable from no branch. The history this merged into was later " +
-      "rewritten or deleted, so its content reaches the default branch, if at all, only " +
-      "inside other commits, where it cannot be split per person. Its lines are excluded " +
-      "from every total."],
+      ". Follow the chain to the default branch. Only edits in the final diff count toward totals."],
+    sidebranch: (v) => [`Found on ${v}, not on the default branch. This branch adds no lines to project totals.`],
+    unreachable: () => ["No path to the default branch was found in the available history. " +
+      "This branch adds no lines to project totals."],
   };
   // A landed pull request whose branch could not be walked. Stated, because the
   // alternative is a page with no line columns that reads as "nobody wrote this".
@@ -1151,12 +1182,15 @@ function itemView(repo, segs = []) {
         `${rows.length} ${plural(rows.length, "participant")}`,
         // Never printed as zero: an issue has no branch, so the clause is absent
         // rather than claiming nobody wrote anything.
-        wrote.length ? `${fmt(totalLines)} ${plural(totalLines, "line")} across ` +
+        !it.l && wrote.length ? `${fmt(totalLines)} ${plural(totalLines, "line")} across ` +
           `${wrote.length} ${plural(wrote.length, "contributor")}` : null,
       ].filter(Boolean).join(" \u00b7 ")),
     it.d && DEST_NOTE[it.d] && el("p", { class: "note" }, ...DEST_NOTE[it.d](it.v)),
     // An unknown reason still says the branch is unmeasured rather than nothing.
     it.u && el("p", { class: "note" }, ABSENT_NOTE[it.u] ?? "Branch not measured. Who wrote its lines is unknown, not zero."),
+    ...landingView(repo, key, it.l),
+    wrote.length > 0 && el("p", { class: "note" },
+      "Branch activity below includes intermediate edits and excludes generated paths and replayed commits. It is not added to project totals."),
     it.r && el("p", { class: "note" },
       `${fmt(it.r)} of this branch's commits ${it.r === 1 ? "replays" : "replay"} a patch ` +
       `already on the default branch and ${it.r === 1 ? "is" : "are"} excluded from the ` +
@@ -1202,7 +1236,7 @@ function itemView(repo, segs = []) {
         cell: (r) => (r.comments ? fmt(r.comments) : "\u2014") },
     ], rows, `item-cast:${key}`, {
       rowKey: (r) => r.slug,
-      title: "Who took part",
+      title: wrote.length ? "Branch activity and discussion" : "Who took part",
       dflt: { key: dfltKey, dir: -1 },
       controls: controls(),
     }),
@@ -1376,6 +1410,7 @@ function personView(slug, segs = []) {
         // The units line up because a person contributes at most one review pair
         // per item, so their `reviews` IS a count of distinct items reviewed --
         // the same unit as the item count it now divides by.
+        commentsHref: (r) => reportPath(`person/${slug}`, { repo: r.repo, kind: "comments" }),
         share: mRepos && (mRepos === "reviews"
           ? { total: (r) => repoTotal(r.repo, "proposed") - r.proposed,
               help: "Bracketed: share of the pull requests this person did not " +
@@ -1486,23 +1521,23 @@ function heartbeatView() {
    * present them as peers, which is why table() scopes the sort inside a section.
    */
   const response = [
-    { s: "all items", label: "Pull requests", ...h.pr.firstResponse,
+    { s: "all items", label: "Pull requests", ...h.pr.firstResponse, answered: h.pr.firstResponse.n,
       silent: h.pr.silent, n: h.pr.n },
-    { s: "all items", label: "Issues", ...h.issue.firstResponse,
+    { s: "all items", label: "Issues", ...h.issue.firstResponse, answered: h.issue.firstResponse.n,
       silent: h.issue.silent, n: h.issue.n },
     // Published WITH the per-repository rows below on purpose. The blended 3.8x
     // gap is real in direction but not in size: it rests on one repository with
     // 102 first-time pull requests, while the other five hold 1 to 22 between
     // them. The reader who wants to discount it can see the n column.
     { s: "pull requests, by author", label: "First-time authors",
-      ...h.arrival.newcomer.firstResponse,
+      ...h.arrival.newcomer.firstResponse, answered: h.arrival.newcomer.firstResponse.n,
       silent: h.arrival.newcomer.silent, n: h.arrival.newcomer.n },
     { s: "pull requests, by author", label: "Returning authors",
-      ...h.arrival.returning.firstResponse,
+      ...h.arrival.returning.firstResponse, answered: h.arrival.returning.firstResponse.n,
       silent: h.arrival.returning.silent, n: h.arrival.returning.n },
     ...h.byRepo.map((r) => ({
       s: "pull requests, by repository", label: r.repo, repo: r.repo,
-      ...r.firstResponse, silent: r.silent, n: r.prs,
+      ...r.firstResponse, answered: r.firstResponse.n, silent: r.silent, n: r.prs,
     })),
   ];
 
@@ -1562,15 +1597,14 @@ function heartbeatView() {
     pctile("med", "Median"),
     pctile("p75", "75th"),
     pctile("p90", "90th",
-      "The slowest tenth. Carried because the tail IS the finding: a median says " +
-      "the usual case is fine while a tenth of contributors wait an order of " +
-      "magnitude longer."),
-    // "Awaiting", not "never answered". The old label made a claim the measurement
-    // could not support and the page printed merged pull requests under it.
-    { key: "silent", label: "Awaiting reply", n: true,
+      "90% of answered items had a first reply within this time."),
+    { key: "answered", label: "Answered", n: true,
+      cell: (r) => `${fmt(r.answered)} / ${fmt(r.n)}`,
+      help: "Items with a recorded human reply, even after closure, out of all items. Times cover only answered items." },
+    { key: "silent", label: `Waiting >${h.silentAfterDays}d`, n: true,
       sortKey: (r) => (r.n ? r.silent / r.n : 0),
       cell: (r) => withShare(r.silent, r.n), help: SILENT_HELP },
-    { key: "n", label: "Items", n: true },
+
   ];
 
   return [
@@ -1583,7 +1617,7 @@ function heartbeatView() {
         // Named for what it measures, not for the page. It used to repeat the h2
         // verbatim, which read as a caption rather than a title and left its
         // sibling "Time to a verdict" looking like the only specific table here.
-        title: "Time to a first reply", dflt: { key: "n", dir: -1 }, sections: (r) => r.s }),
+        title: "Time to a first reply", dflt: { key: "answered", dir: -1 }, sections: (r) => r.s }),
 
     table([
       { key: "label", label: "Subject",
@@ -1607,10 +1641,7 @@ function heartbeatView() {
       { key: "declineMed", label: "Median", n: true, group: "declined",
         sortKey: (r) => r.decline?.med ?? null,
         cell: (r) => (r.pr ? dur(r.decline.med) ?? "—" : "—"),
-        help: "Time from opening to being closed unmerged. This is the figure the " +
-              "per-repository split exists for: the blended median hides a 17-fold " +
-              "spread. A slow decline is not a strict review, it is a pull request " +
-              "nobody closed." },
+        help: "Time from opening until closed unmerged, excluding withdrawals by the author." },
       { key: "declineP90", label: "90th", n: true, group: "declined",
         sortKey: (r) => r.decline?.p90 ?? null,
         cell: (r) => (r.pr ? dur(r.decline.p90) ?? "—" : "—") },
@@ -1632,14 +1663,7 @@ function heartbeatView() {
       { key: "withdrawn", label: "Items", n: true, group: "withdrawn",
         sortKey: (r) => r.withdrawn,
         cell: (r) => (r.withdrawn ? fmt(r.withdrawn) : "—"),
-        help: "Closed, unmerged, by the person who opened it — so not a decision " +
-              "the project made. Counted here because these close fast and used to " +
-              "be blended into the declines, which halved that median: 31 days " +
-              "mixed, 60 once separated." },
-      // `cell` is not optional here even though `n: true` formats numbers: the
-      // value lives at `r.open.n`, so the default `fmt(r[key])` rendered the whole
-      // `{n, age, over90}` object as "[object Object]". A sortKey alone reads the
-      // right number and displays the wrong thing.
+        help: "Closed unmerged by the person who opened it. Excluded from declines." },
       { key: "open", label: "Items", n: true, group: "still open",
         sortKey: (r) => r.open.n, cell: (r) => fmt(r.open.n) },
       { key: "openAge", label: "Median age", n: true, group: "still open",
@@ -1654,9 +1678,7 @@ function heartbeatView() {
               "time, not a measurement of it." },
       { key: "over90", label: "Over 90 days", n: true, group: "still open",
         sortKey: (r) => r.open.over90, cell: (r) => fmt(r.open.over90),
-        help: "Still-open items opened more than 90 days ago. 41 of 92 open issues " +
-              "against 13 of 126 open pull requests: the blended backlog figure this " +
-              "replaced hid that difference behind a single median." },
+        help: "Still open more than 90 days after the item was opened." },
     ], verdict, "heartbeat-verdict", { rowKey: (r) => `${r.s}\u0000${r.label}`, title: "Time to a verdict", dflt: { key: "open", dir: -1 }, sections: (r) => r.s }),
 
     // Per organization, because the pair was the wrong unit -- 77 pairs, 5.9% of
@@ -1671,9 +1693,9 @@ function heartbeatView() {
         cell: (r) => el("a", { class: "link", href: `#/org/${r.org}` }, orgName(r.org)),
         text: (r) => orgName(r.org) },
       { key: "given", label: "Reviews given", n: true,
-        help: "Distinct pull requests this organization's members reviewed." },
+        help: "One per reviewer per PR. Both the reviewer and author must have named organizations." },
       { key: "received", label: "Reviews received", n: true,
-        help: "Reviews on pull requests this organization's members authored. " +
+        help: "Reviewer–PR pairs on this organization's PRs. Both sides must have named organizations. " +
               "A zero here is measured, not missing." },
       { key: "partners", label: "Orgs reviewed", n: true,
         help: "Distinct other organizations reviewed — reach rather than volume. " +
@@ -1837,7 +1859,7 @@ function render() {
   // controls would otherwise be able to describe an empty set (`ucp` + `impl`),
   // and a filter pair that can render nothing is a trap, not a feature.
   const cls = params.get("class");
-  state.cls = CLASSES.includes(cls) ? cls : "";
+  state.cls = !state.repo && CLASSES.includes(cls) ? cls : "";
   // Unvalidated on purpose, and safe for the same reason the segments above are:
   // a search for text nothing matches shows the no-match row, `q.bogus` names a
   // table this route does not render so nothing reads it, and a sort key naming

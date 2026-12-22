@@ -145,26 +145,10 @@ export function heartbeat(input: HeartbeatInput) {
   // that quietly used a second one understated the leading reviewer by 39%
   // (536 against 878) while its label claimed otherwise.
   const reviewerOrgs = new Map<string, Map<string, number>>();
-  // firstReviews collapses by LOGIN. Collapse again by PERSON, earliest wins, so
-  // two aliases of one reviewer are one reviewer and an author reviewing through
-  // an alias is a self-review. Only this module's figures; the volume atom in
-  // derive keeps its own definition.
-  const personReviews = new Map<string, GitHubEvent>();
-  for (const e of firstReviews(events).values()) {
-    const it = byKey.get(`${e.repo}#${e.number}`);
-    if (!it || !e.login) continue;
-    const who = personOf(e.login);
-    if (it.author && who === personOf(it.author)) continue;
-    const k = `${e.repo}#${e.number}\u0000${who}`;
-    const prev = personReviews.get(k);
-    if (!prev || e.at < prev.at) personReviews.set(k, e);
-  }
+  const personReviews = firstReviews(events, personOf, (key) => byKey.get(key)?.author);
   for (const e of personReviews.values()) {
     const key = `${e.repo}#${e.number}`;
     const it = byKey.get(key);
-    // Same-login self-reviews were dropped by firstReviews (`self`, set at pull
-    // time); the person-level pass above adds only what a login cannot see,
-    // aliases. Changing the definition of a review still moves this figure.
     if (!it || !e.login || isBot(e.login, e.at)) continue;
     const prev = reviewAt.get(key);
     if (!prev || e.at < prev) reviewAt.set(key, e.at);

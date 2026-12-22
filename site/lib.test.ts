@@ -1171,6 +1171,26 @@ const goLog = async (hash: string) => {
   return view;
 };
 
+test("repository scope follows an organization and its comments; conflicting class is cleared", () => {
+  const page = go("#/orgs?repo=widgets&class=impl&s.orgs=-comments");
+  const links = all(page, "a").map((a) => a.attrs.href);
+  expect(links).toContain("#/org/acme/widgets");
+  expect(links).toContain("#/org/acme/widgets/comments");
+  expect(txt(page)).toContain("Organizations in widgets");
+  const repo = go("#/repos?org=acme");
+  expect(all(repo, "th").map(label)).not.toContain("Attributed");
+  expect(all(repo, "th").map(label)).not.toContain("Orgs");
+});
+
+test("handles are searchable and an empty selected activity kind stays selected", async () => {
+  go("#/people?org=acme&q.people=%40ada-lovelace");
+  expect(txt(view)).toContain("Ada Lovelace");
+  await goLog("#/org/acme/widgets/reviewnote");
+  const option = all(view, "option").find((o) => o.attrs.value === "reviewnote");
+  expect(option?.attrs.selected).toBe("");
+  expect(txt(option!)).toContain("(0)");
+});
+
 test("each table filters only itself, and writes only its own parameter", async () => {
   await goLog("#/repo/widgets");
   expect(["repo-orgs", "repo-people", "log"].map((id) => !!box(id)))
@@ -1650,7 +1670,9 @@ const OPEN = { n: 1, age: { n: 1, med: 40, p75: 40, p90: 40 }, over90: 0 };
 test("an item whose branch could not be walked states the absence, not zero", async () => {
   FIXTURES.items = {
     "widgets#12": { k: "pr", s: "landed", a: "grace-hopper", t: "2026-03-04", e: "2026-03-06",
-                    d: "main", w: [["grace-hopper", 10, 2, 1]] },
+                    d: "main", w: [["grace-hopper", 10, 2, 1]],
+                    l: { writers: [["grace-hopper", 3, 0], ["ada-lovelace", 0, 2]],
+                      unresolved: { added: 1, deleted: 0 }, unlinked: { added: 0, deleted: 1 }, components: [22, 23] } },
     "widgets#16": { k: "pr", s: "landed", a: "ada-lovelace", t: "2026-03-10", e: "2026-03-11",
                     u: "merge-commit-unfetchable" },
     "widgets#17": { k: "pr", s: "landed", a: "ada-lovelace", t: "2026-03-12", e: "2026-03-13",
@@ -1675,7 +1697,15 @@ test("an item whose branch could not be walked states the absence, not zero", as
   // The walked item is unaffected: lines shown, no absence note.
   await goLog("#/pr/widgets/12");
   const walked = txt(view);
-  expect(walked).toContain("12 lines across 1 contributor");
+  expect(walked).toContain("+4 / −3 · 7 lines touched");
+  expect(walked).not.toContain("12 lines across");
+  const edits = tableById("item-lines");
+  expect(txt(edits)).toContain("Unresolved edit");
+  expect(txt(edits)).toContain("Editor without a profile");
+  const ada = parts(edits).bodyRows.find((r) => txt(r).includes("Ada Lovelace"))!;
+  expect(valueAt(edits, ada, "Removed")).toBe("2");
+  expect(valueAt(edits, ada, "Added")).toBe("0");
+  expect(all(view, "a").map((a) => a.attrs.href)).toContain("#/pr/widgets/23");
   expect(walked).not.toContain("Branch not measured");
   expect(headCells(tableById("item-cast")).map(label)).toContain("Added");
   for (const route of ["#/pr/widgets/12", "#/issue/gadgets/13"]) {
@@ -1801,6 +1831,8 @@ test("Heartbeat renders Reviews before the awaiting-reply queue without a flag",
   expect(NAV.length).toBe(before);
   expect(lit()).toEqual(["#/heartbeat"]);
   expect(txt(view)).not.toContain("No overlay data");
+  expect(txt(view)).toContain("Answered");
+  expect(txt(view)).toContain("Waiting >14d");
   expect(all(view, "h2").map(txt)).toEqual([
     "Time to a first reply", "Time to a verdict", "Reviews", "Awaiting a first reply (1)",
   ]);

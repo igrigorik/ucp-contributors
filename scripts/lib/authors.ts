@@ -8,12 +8,8 @@ import { createHash } from "node:crypto";
 import type { Attribution } from "./branches.ts";
 
 export type AuthorSources = {
-  /** The curated record that lists this address. */
-  curatedByEmail: (email: string) => string | undefined;
-  /** The GitHub login an address belongs to: the overlay bridge, then the no-reply address. */
+  personOfEmail: (email: string) => string;
   loginOf: (email: string) => string | null;
-  /** The curated record that claims a login. */
-  curatedByLogin: (login: string) => string | undefined;
   /** The published person-row slug for an internal pid, if that pid has a row. */
   published: (pid: string) => string | undefined;
 };
@@ -30,25 +26,13 @@ export const branchKey = (pid: string) =>
   `branch-${createHash("sha256").update(pid).digest("hex").slice(0, 12)}`;
 export const BRANCH_KEY = /^branch-[0-9a-f]{12}$/;
 
-/**
- * The identity one branch-commit address belongs to.
- *
- * Tried in order: the curated record listing the address; the curated record
- * claiming its login (bridge, then no-reply); the uncurated login; the address.
- * The first candidate with a published person row wins, so a known contributor
- * committing under an unlisted alias lands on their own row. With no row, the
- * most specific candidate is the identity -- branch-only authors are real and
- * are shown, but never given a fake zero-activity person row.
- */
+/** Use exactly the same owner as the aggregate. Only an unpublished,
+ * uncurated address may fall back to a branch-only no-reply label. */
 export function authorPid(email: string, src: AuthorSources): string {
+  const pid = src.personOfEmail(email);
+  if (!pid.startsWith("email:") || src.published(pid)) return pid;
   const login = src.loginOf(email);
-  const candidates = [
-    src.curatedByEmail(email),
-    login ? src.curatedByLogin(login) : undefined,
-    login ? `login:${login}` : undefined,
-    `email:${email}`,
-  ].filter((c): c is string => Boolean(c));
-  return candidates.find((c) => src.published(c) !== undefined) ?? candidates[0]!;
+  return login ? `login:${login}` : pid;
 }
 
 /**

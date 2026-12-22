@@ -246,13 +246,31 @@ export type AvailableBranch = {
   merge: string;
   dest: BranchDest;
   /**
-   * For `component`, the pull request number carrying it to the default branch.
+   * For `component`, the next pull request on a path to the default branch.
    * For `sidebranch`, the ref name it landed on. Null otherwise.
    */
   via: string | number | null;
   /** The commit the squash was applied to — this branch's exact starting point. */
   base: string;
   commits: BranchCommit[];
+  /** Frozen PR head, not a moving ref. Only default-branch deliveries get a receipt. */
+  head: string;
+  landing?: Landing;
+};
+
+export type LineSource = {
+  /** PRs traversed, outermost first (excluding the landing). */
+  via: number[];
+  /** Original non-replay branch commit, or an explicit gap. */
+  source: string | null;
+  added: number;
+  deleted: number;
+};
+
+export type Landing = {
+  added: number;
+  deleted: number;
+  sources: LineSource[];
 };
 
 /** A landed pull request whose branch could not be walked, and why. No lines. */

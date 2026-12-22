@@ -18,17 +18,9 @@
 //
 //   main        delivered to the default branch. The only class whose lines
 //               roll up, because it is the only class whose lines reached it.
-//   component   merged into another pull request's branch (a stack). Its lines
-//               arrive inside the carrier, so counting them again here would
-//               double them in every person and org total.
-//   sidebranch  landed on some other branch — release or backport. The lines
-//               are a replay of work counted elsewhere; the review is real.
-//   unreachable reachable from no ref. On `ucp` these are 18 pull requests from
-//               January 2026 whose merge commits were orphaned when history was
-//               rewritten at publication; their content survives inside the
-//               seed commit, where per-person authorship is unrecoverable. Also
-//               ucp#223, #760 and #762: stacked onto branches since deleted,
-//               whose carriers landed from a head that no longer contains them.
+//   component   merge found inside a PR chain leading to a delivery.
+//   sidebranch  reachable on another branch or tag, not a proven replay.
+//   unreachable no path established through the refs and PR heads measured.
 //
 // This is recorded as a fact per pull request. Which classes roll up is a
 // judgment, and belongs to `derive`.
@@ -52,12 +44,13 @@
 // components, so a silently empty one reclassifies them. Zero of the 810 walked
 // today hit this, so strictness costs nothing on current data.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { FULL_OID, validateBranches } from "./lib/branches.ts";
+import { traceLanding } from "./lib/landing.ts";
+import { carriers, FULL_OID, isAvailable, validateBranches } from "./lib/branches.ts";
 import {
   branchCommits, fetchCommit, firstParent, git, hasCommit, isAncestor, patchIds, prRef,
 } from "./lib/branchgit.ts";
 import { loadRepos, p } from "./lib/data.ts";
-import type { BranchCommit, BranchDest, BranchRecord, Item, UnavailableBranch } from "./lib/types.ts";
+import type { BranchDest, BranchRecord, Item, UnavailableBranch } from "./lib/types.ts";
 
 const repos = loadRepos();
 const items: Record<string, Item> = JSON.parse(readFileSync(p("raw/items.json"), "utf8"));
@@ -114,41 +107,23 @@ for (const { name, url } of repos) {
   }
   fetchedTotal += fetched;
 
-  // Deliveries first: their ranges reveal which pull requests are components.
-  // Strict: a delivery whose head or base cannot be read throws, because an
-  // empty range here silently turns its components into side branches.
-  const carrier = new Map<string, number>();
-  const ranges = new Map<number, BranchCommit[]>();
-  const bases = new Map<number, string>();
+  const refs = new Map(git(dir, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/pr"])
+    .trim().split("\n").map((line) => {
+      const [ref, oid] = line.split(" ");
+      return [ref!, oid!] as const;
+    }));
   for (const [item, sha] of resolved) {
-    if (!mainOrder.has(sha)) continue;
     const base = firstParent(dir, sha);
-    const commits = branchCommits(dir, item.number, base);
-    bases.set(item.number, base);
-    ranges.set(item.number, commits);
-    for (const c of commits) if (!carrier.has(c.sha)) carrier.set(c.sha, item.number);
-  }
-
-  for (const [item, sha] of resolved) {
-    const base = bases.get(item.number) ?? firstParent(dir, sha);
-    let dest: BranchDest;
-    let via: string | number | null = null;
-    if (mainOrder.has(sha)) dest = "main";
-    else if (carrier.has(sha)) { dest = "component"; via = carrier.get(sha)!; }
-    else {
-      const ref = sideRefs.find((r) => isAncestor(dir, sha, r));
-      if (ref) { dest = "sidebranch"; via = ref.replace(/^refs\/(heads|tags)\//, ""); }
-      else dest = "unreachable";
-    }
-
-    const commits = ranges.get(item.number) ?? branchCommits(dir, item.number, base);
+    const tip = refs.get(prRef(item.number));
+    if (!tip || !FULL_OID.test(tip)) throw new Error(`${name}#${item.number}: missing PR head`);
+    const commits = branchCommits(dir, item.number, base, tip);
 
     // A branch commit whose patch already sits on the default branch at or
     // before this pull request's base is a replay — a cherry-pick or a rebase,
     // which rewrite the sha but not the content. ucp#433 replays 19 pull
     // requests; sha comparison finds none of them, patch-id finds all 19.
     const baseIdx = mainOrder.get(base);
-    const branchPid = commits.length ? patchIds(dir, [prRef(item.number), `^${base}`]) : new Map<string, string>();
+    const branchPid = commits.length ? patchIds(dir, [tip, `^${base}`]) : new Map<string, string>();
     for (const c of commits) {
       const pid = branchPid.get(c.sha);
       const prior = pid ? mainPid.get(pid) : undefined;
@@ -168,7 +143,20 @@ for (const { name, url } of repos) {
       }
     }
 
-    byItem.set(item, { repo: name, number: item.number, status: "available", merge: sha, dest, via, base, commits });
+    byItem.set(item, { repo: name, number: item.number, status: "available", merge: sha, head: tip,
+      dest: mainOrder.has(sha) ? "main" : "unreachable", via: null, base, commits });
+  }
+
+  const walked = [...byItem.values()].filter(isAvailable);
+  const via = carriers(walked);
+  const byMerge = new Map(walked.map((b) => [b.merge, b]));
+  for (const b of walked) {
+    if (b.dest === "main") b.landing = traceLanding(dir, b, byMerge);
+    else if (via.has(b.merge)) { b.dest = "component"; b.via = via.get(b.merge)!; }
+    else {
+      const ref = sideRefs.find((r) => isAncestor(dir, b.merge, r));
+      if (ref) { b.dest = "sidebranch"; b.via = ref.replace(/^refs\/(heads|tags)\//, ""); }
+    }
   }
 
   // Registry order, so a re-walk of the same inputs writes the same bytes.

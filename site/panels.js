@@ -117,12 +117,11 @@ export const GROUPS = [
     // reviewed without saying anything, so naming the group after the narrower
     // of its two acts described a minority of its own membership.
     title: "engaged", need: "reviews", holds: ["reviews", "comments"], none: "none",
-    lead: (r) => [fmt(r.reviews), plural(r.reviews, "pull request")],
+    lead: (r) => [fmt(r.reviews), plural(r.reviews, "review")],
     rows: (r) => [
       { v: fmt(r.comments), k: plural(r.comments, "comment"), need: "comments",
-        help: "Timeline and inline comments. Not a subset of the reviews above: " +
-              "73% of reviews carry no inline comment, and 747 inline comments sit " +
-              "on pull requests their author never formally reviewed." },
+        help: "Timeline and inline comments plus nonempty review bodies, including replies on your own items. " +
+              "Reviews count once per reviewer per PR; comments count each note." },
     ],
     // Sitting beside the commit share, this answers whether a group reviews more
     // than it writes — the question the project-level numbers made interesting.
@@ -140,7 +139,7 @@ export const GROUPS = [
         },
   },
   {
-    title: "authored", need: "commits", holds: ["commits", "coauthored"], none: "no commits",
+    title: "authored", need: "commits", holds: ["commits", "coauthored", "added", "deleted"], none: "no commits",
     lead: (r) => [fmt(r.commits), plural(r.commits, "commit")],
     // Additions and deletions belong together, but as two rows rather than one
     // "+53,510 -17,651" string: combined, it is wide enough to stretch the
@@ -148,8 +147,7 @@ export const GROUPS = [
     /**
      * Co-authorship sits ABOVE the rule, with the size stats below it.
      *
-     * It is a different kind of number: added/removed/files describe how big
-     * this scope's commits were, while co-authored counts commits it helped
+     * Added/removed measure edits, not ownership of commits. Co-authored counts commits it helped
      * write but is not the recorded author of. Rendering it as a fourth size
      * stat made a metric that recovers 151 lost credits read as noise.
      *
@@ -164,8 +162,8 @@ export const GROUPS = [
               "separately, never added to the commit total, so the commit column " +
               "still sums to exactly what git log reports.",
       },
-      { v: `+${fmt(r.added)}`, k: "added", need: "added" },
-      { v: `\u2212${fmt(r.deleted)}`, k: "removed", need: "deleted" },
+      { v: `+${fmt(r.added)}`, k: "added", need: "added", help: "Lines added at landing, including the new side of replacements." },
+      { v: `\u2212${fmt(r.deleted)}`, k: "removed", need: "deleted", help: "Lines removed at landing, including the old side of replacements." },
       { v: fmt(r.files), k: `${plural(r.files, "file")} touched`, need: "files" },
     ].filter(Boolean),
     note: (r, { project, summary }) => project

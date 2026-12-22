@@ -13,7 +13,7 @@ import { loadSealed, parseMode } from "./lib/acquisition.ts";
 import { loadCommits, loadContributors, loadCouncil, loadGitHub, loadOrgs, loadRepos, p } from "./lib/data.ts";
 import { rosterIndex } from "./lib/roster.ts";
 import { firstReviews } from "./lib/events.ts";
-import { emailIndex, loginIndex, slugify } from "./lib/identity.ts";
+import { identities, slugify } from "./lib/identity.ts";
 
 const repos = loadRepos();
 // Validate the acquisition seal before reading any raw file. In git-only mode,
@@ -24,8 +24,8 @@ const orgs = loadOrgs();
 const contributors = loadContributors();
 const commits = loadCommits();
 const github = loadGitHub(mode);
-const byEmail = emailIndex(contributors);
-const byLogin = github ? loginIndex(contributors, github.bridge) : new Map<string, string>();
+const { byLogin, pidOf, personOfEmail } = identities(contributors, github);
+const mapped = (email: string) => !personOfEmail(email).includes(":");
 
 const domainToOrg = new Map<string, string>();
 for (const [id, org] of Object.entries(orgs))
@@ -85,10 +85,10 @@ for (const c of commits) {
 const topName = (i: Ident) => [...i.names.entries()].sort((a, b) => b[1] - a[1])[0]![0];
 
 const unmappedEmails = [...idents.values()]
-  .filter((i) => !byEmail.has(i.email))
+  .filter((i) => !mapped(i.email))
   .sort((a, b) => b.commits - a.commits);
 
-const mappedCommits = commits.filter((c) => byEmail.has(c.email)).length;
+const mappedCommits = commits.filter((c) => mapped(c.email)).length;
 console.log(
   `git    ${mappedCommits}/${commits.length} commits mapped ` +
     `(${((mappedCommits / commits.length) * 100).toFixed(1)}%), ` +
@@ -121,9 +121,9 @@ if (!github) {
   // ranking matches the published numbers instead of over-weighting whoever
   // left the most rounds on one PR.
   for (const e of github.events) {
-    if (e.kind !== "review") act(e.login).comments += 1;
+    if (e.kind !== "review" || e.chars) act(e.login).comments += 1;
   }
-  for (const e of firstReviews(github.events).values()) act(e.login).reviews += 1;
+  for (const e of firstReviews(github.events, pidOf, (key) => github.items[key]?.author).values()) act(e.login).reviews += 1;
   // Authorship lives in the item registry, not the event stream. Reading only
   // events here undercounted the participant pool by ~30%, because people who
   // open PRs but never comment were invisible.

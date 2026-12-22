@@ -1,6 +1,6 @@
 # UCP contributors tracker
 
-Who contributes to the [Universal Commerce Protocol](https://github.com/Universal-Commerce-Protocol), on whose behalf, and how the project responds. This dashboard brings together authorship, collaboration, and outcomes across UCP's public repositories. Counts link back to the underlying GitHub activity.
+Who contributes to the [Universal Commerce Protocol](https://github.com/Universal-Commerce-Protocol), on whose behalf, and how the project responds. This dashboard brings together authorship, collaboration, and outcomes across the [measured repositories](data/repos.json5). Governance repositories, this tracker, standalone commit comments and GitHub Discussions are outside the activity totals. Counts link back to the underlying GitHub activity.
 
 ## How we count
 
@@ -13,9 +13,10 @@ Who contributes to the [Universal Commerce Protocol](https://github.com/Universa
 | **Reviewed** | Distinct pull request–reviewer pairs, excluding self-review. Repeated rounds on the same PR count once per person. |
 | **Comments** | Timeline comments, inline review comments, and non-empty review bodies—including replies on the author's own items. |
 | **Issues** | Issues filed, regardless of their eventual outcome. |
-| **Lines and files** | Text-line additions, deletions, and file touches from counted commits, including generated files. These measure churn, not surviving code or unique files. |
+| **Lines + / −** | Text lines added and removed in counted commits, including generated files. Replacing one line counts once on each side. On a traced PR, credit follows the last branch edit that landed, through nested squashes. |
+| **Files touched** | File changes in counted commits, credited to the commit author. Not unique files. |
 
-PR detail pages reconstruct branch authorship separately, filtering replayed commits and generated paths. Those line counts are not interchangeable with default-branch churn; the [filtering rules](scripts/lib/branches.ts) are explicit.
+A PR detail page (`#/pr/ucp/602`, for example) shows **Edits at landing** and, separately, cumulative branch activity. Only the final diff enters project totals. Unresolved edits and edits by writers without a linked profile remain in those totals without being assigned to a person or organization. Non-PR commits and Git-only builds use the Git author. These figures describe changes when they landed, not text still present today.
 
 Activity is not adoption: proposals and comments count before anything lands. Reviews and discussions matter, but volume alone does not establish their value. Heartbeat counts replies from other, non-bot participants; its waiting times are measured from the data snapshot, not the reader's clock.
 

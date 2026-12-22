@@ -50,6 +50,17 @@
   "costin-sin":         { name: "Costin Sin", emails: ["sin.costinrobert@gmail.com", "cosin@google.com"], orgs: [{ org: "google" }] },
 
   // --------------------------------------------------------------- Shopify
+  // These eight UCP affiliations: direct knowledge, Ilya Grigorik, 2026-12-20.
+  // Retain existing profile keys and Git aliases, including personal addresses.
+  "_rosew":             { name: "Rose Wiegley", logins: ["rosew"], rosterNames: ["Rose Wiegley"], orgs: [{ org: "shopify" }] },
+  "_jcdan3":            { name: "JC Dansereau", logins: ["jcdan3"], orgs: [{ org: "shopify" }] },
+  "_lukacadjenovic":    { name: "Luka Cadjenovic", logins: ["lukacadjenovic"], orgs: [{ org: "shopify" }] },
+  "_taylorkellison":    { name: "taylorkellison", logins: ["taylorkellison"], orgs: [{ org: "shopify" }] },
+  "matthew-hutchinson": { logins: ["matthutchinson"], emails: ["matt@hiddenloop.com", "matt.hutchinson@shopify.com"], orgs: [{ org: "shopify" }] },
+  "saifbenchahed":      { logins: ["saifbenchahed"], orgs: [{ org: "shopify" }] },
+  "danielius-visockas": { name: "Danielius Visockas", logins: ["dvisockas"], orgs: [{ org: "shopify" }] },
+  "kenny-law":          { name: "Kenny Law", logins: ["shopklaw"], orgs: [{ org: "shopify" }] },
+
   "ilya-grigorik":      { emails: ["ilya@grigorik.com", "ilya@igvita.com"], orgs: [{ org: "shopify" }],
                           rosterNames: ["Ilya Grigorik"] },
   "daniel-wyckoff":     { emails: ["daniel.wyckoff@shopify.com", "daniel@wyckoff.ca"], orgs: [{ org: "shopify" }],
@@ -88,7 +99,6 @@
   // Public commit-author aliases; observed 2026-11-08: https://github.com/Universal-Commerce-Protocol/ucp/commit/71a40830536bf72efd38c9d1de8d2f40ba7dbb69
   "sri-akula":          { emails: ["78380822+sriakula1@users.noreply.github.com", "xpaysh@gmail.com"], orgs: [{ org: "xpay" }] },
   // Public commit-author aliases; observed 2026-11-08: https://github.com/Universal-Commerce-Protocol/ucp/commit/ea3bab5e55ab43c6d67963f6409b641b5aa50d32
-  "matthew-hutchinson": { emails: ["matt@hiddenloop.com", "matt.hutchinson@shopify.com"], orgs: [{ org: "hiddenloop" }] },
   // Public commit-author aliases; observed 2026-11-08: https://github.com/Universal-Commerce-Protocol/ucp/commit/d5d2e0b3b35c94fad40306d656307b55b1dd15f3
   "gauresh-pai":        { emails: ["107191770+gaureshpai@users.noreply.github.com", "paigauresh@gmail.com"], orgs: [{ org: "brink" }] },
   "leone-perdigao":     { name: "Leone", emails: ["leone.lage@gmail.com"], orgs: [{ org: "taoq" }] },
@@ -164,7 +174,7 @@
 
   // Shopify
   "knight-lin":         { name: "Knight Lin", logins: ["knightlin-shopify"], orgs: [{ org: "shopify" }] },
-  "gil-greenberg":      { name: "Gil Greenberg", logins: ["gil--"], emails: ["3484527+gil--@users.noreply.github.com"],
+  "gil-greenberg":      { name: "Gil Greenberg", logins: ["gil--"], emails: ["3484527+gil--@users.noreply.github.com", "gil.greenberg@shopify.com"],
                           orgs: [{ org: "shopify" }],
                           rosterNames: ["Gil Greenberg"] },  // +noreply id 3484527 = gil--; Shopping TC per MAINTAINERS.md@ddd1b3f; observed 2026-11-08
   "david-pettersson":   { name: "David Pettersson", logins: ["shopdave"],
@@ -226,7 +236,6 @@
   // Public commit-author aliases; observed 2026-11-08: https://github.com/Universal-Commerce-Protocol/ucp/commit/a4aa86ab2a53474b250eb3b2ca9768fae99bc36b
   "yanis-mtcr":         { name: "Yanis", logins: ["yanismtcr"], emails: ["yanis.montacer@edu.em-lyon.com", "yanis.montacer@gmail.com"], orgs: [{ org: "undisclosed" }] },  // +em-lyon email: ucp@d13cc61455d2 author YanisMtcr; orgs kept undisclosed; observed 2026-11-08
   "omsaisudarshan108":  { logins: ["omsaisudarshan108"], orgs: [{ org: "undisclosed" }] },
-  "saifbenchahed":      { logins: ["saifbenchahed"], orgs: [{ org: "undisclosed" }] },
 
   // Independent: profile names a personal venture or role, not an employer.
   "douglas-borthwick":  { name: "Douglas Borthwick", logins: ["douglasborthwick-crypto"], orgs: [{ org: "independent" }] },
@@ -440,7 +449,6 @@
   "chelevich":          { logins: ["chelevich"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/chelevich; observed 2026-11-08
   "christian-holzer":   { name: "Christian Holzer", logins: ["holzerch"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/holzerch; observed 2026-11-08
   "dan-guim":           { name: "Dan Guim", logins: ["dcguim"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/dcguim; observed 2026-11-08
-  "danielius-visockas": { name: "Danielius Visockas", logins: ["dvisockas"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/dvisockas; observed 2026-11-08
   "danilo-benovic":     { name: "Danilo Benović", logins: ["invocation97"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/invocation97; observed 2026-11-08
   "david-peacock":      { name: "David Peacock", logins: ["dpeacock"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/dpeacock; observed 2026-11-08
   "dhyabi2":            { logins: ["dhyabi2"], emails: ["dhyabi@gmail.com"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/dhyabi2; observed 2026-11-08
@@ -472,7 +480,6 @@
   "julia-downey":       { logins: ["julia-downey"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/julia-downey; observed 2026-11-08
   "juliekye":           { logins: ["juliekye"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/juliekye; observed 2026-11-08
   "ken-tominaga":       { name: "Ken Tominaga", logins: ["ken0nek"], emails: ["ken.for.develop@gmail.com"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/ken0nek; observed 2026-11-08
-  "kenny-law":          { name: "Kenny Law", logins: ["shopklaw"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/shopklaw; observed 2026-11-08
   "kevin-brackney":     { name: "Kevin Brackney", logins: ["kbrackney"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/kbrackney; observed 2026-11-08
   "kevin-mao":          { name: "Kevin Mao", logins: ["kev-mao"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/kev-mao; observed 2026-11-08
   "kingalesh":          { logins: ["kingalesh"], orgs: [{ org: "undisclosed" }] },  // undisclosed-after-profile-review; https://github.com/kingalesh; observed 2026-11-08

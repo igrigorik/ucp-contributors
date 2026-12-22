@@ -78,7 +78,7 @@ export const EVENT_KINDS = [
   // 1 review + 1 of these -- the body is simply a child of a different type.
   // Counting only the children made the design-level review invisible.
   { kind: "reviewnote", field: "comments", label: "review note" },
-  { kind: "comment", field: "comments" },
+  { kind: "comment", field: "comments", label: "timeline comment" },
   { kind: "issue", field: "issues", label: "filed issue" },
 ];
 
@@ -121,6 +121,7 @@ export const COL_PLAN = [
   { f: "commits",    group: "authored" },
   { f: "coauthored", group: "authored" },
   { f: "added",      group: "authored" },
+  { f: "deleted",    group: "authored" },
 ];
 
 /**
@@ -135,8 +136,8 @@ export const COL_PLAN = [
  * scan-view noise, which was true of issues filed alongside other work and false
  * of the 16% of contributors whose sole contribution is a filed issue — those
  * rows rendered completely blank and read as "this person did nothing", which is
- * worse than a wide table. `files`, `lines −` and the like stay out because they
- * are derived from commits and cannot stand alone.
+ * worse than a wide table. A deletion may be a branch editor’s only credit.
+ * File touches stay with the commit author and cannot stand alone.
  *
  * Callers filter this against the FIELDS actually present in summary.json, so an
  * absent metric is omitted rather than shown as zero.

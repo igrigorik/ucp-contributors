@@ -27,7 +27,7 @@ export function destPath(raw: string): string {
 }
 
 /**
- * Machine-written files, excluded from every line count.
+ * Machine-written files, excluded from branch activity only.
  *
  * Detection is by path. Reading content markers would be more precise, but the
  * marker sits in the file at HEAD while the lines being counted come from
@@ -94,6 +94,27 @@ export function attribute(record: AvailableBranch): Attribution[] {
   return [...by.values()].sort((a, b) => (b.added + b.deleted) - (a.added + a.deleted));
 }
 
+/**
+ * Traverse the graph outwards from actual deliveries. #692 is in #603, not
+ * directly in #602. A multi-source breadth-first walk records the next hop on
+ * a shortest path, without imposing a stack depth or making a cycle a delivery.
+ */
+export function carriers(rows: readonly AvailableBranch[]): Map<string, number> {
+  const queue = rows.filter((b) => b.dest === "main").sort((a, b) => a.number - b.number);
+  const byMerge = new Map(rows.map((b) => [b.merge, b]));
+  if (byMerge.size !== rows.length) throw new Error("ambiguous PR merge in repository");
+  const via = new Map<string, number>();
+  for (const parent of queue) {
+    for (const c of parent.commits) {
+      const child = byMerge.get(c.sha);
+      if (!child || child.dest === "main" || via.has(c.sha)) continue;
+      via.set(c.sha, parent.number);
+      queue.push(child);
+    }
+  }
+  return via;
+}
+
 export const DESTS: readonly BranchDest[] = ["main", "component", "sidebranch", "unreachable"];
 export const UNAVAILABLE_REASONS: readonly BranchUnavailableReason[] = ["no-merge-commit", "merge-commit-unfetchable"];
 export const FULL_OID = /^[0-9a-f]{40}$/;
@@ -142,6 +163,7 @@ export function validateBranches(items: Record<string, Item>, records: readonly 
       else if (a.merge !== item.sha) errors.push(`${key}: walked merge ${String(a.merge)} but the item merged as ${item.sha}`);
       if (!DESTS.includes(a.dest)) errors.push(`${key}: unknown destination ${JSON.stringify(a.dest)}`);
       if (typeof a.base !== "string" || !FULL_OID.test(a.base)) errors.push(`${key}: base ${JSON.stringify(a.base)} is not a full id`);
+      if (!FULL_OID.test(a.head)) errors.push(`${key}: missing PR head or incomplete id — re-run acquire`);
       if (!Array.isArray(a.commits)) errors.push(`${key}: available record carries no commit list`);
       const viaOk = a.dest === "component" ? Number.isInteger(a.via)
         : a.dest === "sidebranch" ? typeof a.via === "string" && a.via.length > 0
@@ -158,7 +180,7 @@ export function validateBranches(items: Record<string, Item>, records: readonly 
       }
       if (u.merge !== (item.sha ?? null)) errors.push(`${key}: unavailable record names merge ${String(u.merge)}, item has ${item.sha ?? "none"}`);
       // An absence that carries lines is a measurement wearing an absence label.
-      for (const f of ["dest", "via", "base", "commits"]) {
+      for (const f of ["dest", "via", "base", "commits", "head", "landing"]) {
         if (f in u) errors.push(`${key}: unavailable record carries \`${f}\``);
       }
     } else {
@@ -166,12 +188,16 @@ export function validateBranches(items: Record<string, Item>, records: readonly 
     }
   }
 
-  // A component's carrier is, by construction, a delivery in the same repository.
-  // Anything else means the carrier walk read the wrong range.
+  // Follow immediate carriers until a delivery, never just the first link.
   for (const r of byKey.values()) {
     if (r.status !== "available" || r.dest !== "component") continue;
-    const carrier = byKey.get(`${r.repo}#${String(r.via)}`);
-    if (!carrier || carrier.status !== "available" || carrier.dest !== "main") {
+    let cursor: BranchRecord | undefined = r;
+    const seen = new Set<number>();
+    while (cursor?.status === "available" && cursor.dest === "component" && !seen.has(cursor.number)) {
+      seen.add(cursor.number);
+      cursor = byKey.get(`${r.repo}#${String(cursor.via)}`);
+    }
+    if (cursor?.status !== "available" || cursor.dest !== "main") {
       errors.push(`${branchKey(r)}: component of #${String(r.via)}, which is not a delivered pull request`);
     }
   }

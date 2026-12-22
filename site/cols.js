@@ -73,10 +73,11 @@ export const acceptCol = () => ({
  *        default help sentence; `help` replaces that sentence outright, for a
  *        denominator that is not simply "the whole X" — see the review share on a
  *        person's page, which divides by what they were ELIGIBLE to review.
+ * @param {((row: any) => string) | null} [o.commentsHref] link to the matching comment ledger
  * @param {boolean} [o.accepted] splice in the derived `accepted` rate column
  */
 export const metricCols = ({
-  cols = [], active: activeKey = null, scope = (r, f) => r[f], share = null, accepted = false,
+  cols = [], active: activeKey = null, scope = (r, f) => r[f], share = null, accepted = false, commentsHref = null,
 } = {}) =>
   COL_PLAN
     .filter((c) => (c.f === "accepted" ? accepted : cols.includes(c.f)))
@@ -93,8 +94,12 @@ export const metricCols = ({
               .filter(Boolean).join(" ")
           : (COL_HELP[c.f] ?? null),
         sortKey: val,
-        cell: active && share
-          ? (r) => [fmt(val(r)), el("span", { class: "sh" }, ` (${pct(val(r), share.total(r))})`)]
-          : (r) => fmt(val(r)),
+        cell: (r) => {
+          const count = fmt(val(r));
+          const value = c.f === "comments" && commentsHref && val(r)
+            ? el("a", { class: "link", href: commentsHref(r) }, count) : count;
+          return active && share
+            ? [value, el("span", { class: "sh" }, ` (${pct(val(r), share.total(r))})`)] : value;
+        },
       };
     });
