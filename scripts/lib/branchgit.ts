@@ -4,7 +4,7 @@
 // throwaway repository in a test.
 //
 // The distinction everything here preserves is between git answering "no" and
-// git being broken. A missing object, a non-ancestor and a missing ref are
+// git being broken. A missing object, an empty ref query and a missing ref are
 // expected answers and are returned quietly -- they used to print a `fatal:`
 // line per pull request to stderr. Anything else throws with git's own words,
 // because a broken mirror that reads as "absent" is how a walk silently records
@@ -30,7 +30,7 @@ export const git = (dir: string, args: string[]): string =>
 
 /**
  * A yes/no git question. Exit 0 is yes and exit 1 is no -- the documented
- * contract of `rev-parse --verify --quiet` and `merge-base --is-ancestor` -- and
+ * contract of `rev-parse --verify --quiet` -- and
  * every other status is a real error, thrown rather than read as "no".
  */
 export function probe(dir: string, args: string[]): boolean {
@@ -42,7 +42,18 @@ export function probe(dir: string, args: string[]): boolean {
 
 export const hasCommit = (dir: string, oid: string) => probe(dir, ["rev-parse", "--verify", "--quiet", `${oid}^{commit}`]);
 export const hasRef = (dir: string, ref: string) => probe(dir, ["rev-parse", "--verify", "--quiet", ref]);
-export const isAncestor = (dir: string, oid: string, ref: string) => probe(dir, ["merge-base", "--is-ancestor", oid, ref]);
+/** Only for squashes without a default-branch path. Sort the full names
+ * before stripping the namespace: :short changes when a tag and branch
+ * share a name. Never count a synthesized PR ref as a destination. */
+export function sideRef(dir: string, merge: string, head: string): string | undefined {
+  const refs = git(dir, ["for-each-ref", `--contains=${merge}`, "--sort=refname",
+    "--format=%(objectname) %(refname)", "refs/heads", "refs/tags"]);
+  for (const row of refs.split("\n")) {
+    const [tip, ref] = row.split(" ");
+    if (ref && tip !== head) return ref.replace(/^refs\/(heads|tags)\//, "");
+  }
+  return undefined;
+}
 
 /** The only origin a merge object is fetched from: a public GitHub repository over https. */
 export const isPublicGitHubUrl = (url: string) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url);

@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  branchCommits, fetchCommit, firstParent, hasCommit, isAncestor, isPublicGitHubUrl, prRef,
+  branchCommits, fetchCommit, firstParent, hasCommit, isPublicGitHubUrl, prRef, sideRef,
 } from "./branchgit.ts";
 
 const root = mkdtempSync(join(tmpdir(), "branchgit-"));
@@ -67,10 +67,26 @@ const LOCAL = () => true;
 test("absent and present are answers; a broken repository is an error", () => {
   expect(hasCommit(mirror, work)).toBe(true);
   expect(hasCommit(mirror, orphan)).toBe(false);
-  expect(isAncestor(mirror, base, prRef(7))).toBe(true);
-  expect(isAncestor(mirror, work, "refs/heads/main")).toBe(false);
+  expect(sideRef(mirror, work, base)).toBe("feature");
   // Not a repository at all: must throw, never read as "not present".
   expect(() => hasCommit(root, work)).toThrow(/failed/);
+});
+
+test("side refs exclude the default tip and synthetic refs, then prefer the first full ref", () => {
+  const dir = join(root, "refs.git");
+  sh(root, "clone", "-q", "--bare", origin, dir);
+  sh(dir, "update-ref", prRef(8), work);
+  sh(dir, "update-ref", "-d", "refs/heads/feature");
+  sh(dir, "update-ref", "refs/heads/alias", base);
+  sh(dir, "update-ref", "-d", "refs/heads/bad-framing");
+  expect(sideRef(dir, work, base)).toBeUndefined();
+  expect(sideRef(dir, base, base)).toBeUndefined();
+  sh(dir, "tag", "-a", "-m", "tag", "a", work);
+  expect(sideRef(dir, work, base)).toBe("a");
+  sh(dir, "update-ref", "refs/heads/z", work);
+  sh(dir, "tag", "z", work);
+  expect(sideRef(dir, work, base)).toBe("z");
+  expect(() => sideRef(dir, "0".repeat(40), base)).toThrow();
 });
 
 test("a missing merge commit is fetched once by full id", () => {

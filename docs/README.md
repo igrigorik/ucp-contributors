@@ -136,7 +136,7 @@ Before classifying the other PRs, the walker builds:
 
 - `mainOrder`: positions in `git rev-list HEAD`, covering the entire reachable graph, not only first parents.
 - Stable patch IDs for non-merge commits on that graph.
-- Side refs: local branches/tags whose tips differ from `HEAD`.
+- Side refs: `git for-each-ref --contains=<merge>` on branches and tags whose tips differ from `HEAD`, ordered by full ref name.
 - A **carrier map** from exact child merge OIDs to the next PR on a shortest path to a default delivery. The walk starts from all deliveries and follows their contained squashes breadth first, with no depth limit.
 
 Available merge objects are classified in this order:

@@ -47,7 +47,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { traceLanding } from "./lib/landing.ts";
 import { carriers, FULL_OID, isAvailable, validateBranches } from "./lib/branches.ts";
 import {
-  branchCommits, fetchCommit, firstParent, git, hasCommit, isAncestor, patchIds, prRef,
+  branchCommits, fetchCommit, firstParent, git, hasCommit, patchIds, prRef, sideRef,
 } from "./lib/branchgit.ts";
 import { loadRepos, p } from "./lib/data.ts";
 import type { BranchDest, BranchRecord, Item, UnavailableBranch } from "./lib/types.ts";
@@ -72,13 +72,6 @@ for (const { name, url } of repos) {
   );
   const mainPid = new Map<string, string>();          // patch-id -> commit on default branch
   for (const [commit, pid] of patchIds(dir, [head])) mainPid.set(pid, commit);
-
-  // Every ref that is neither the default branch nor a synthesized pull-request
-  // ref. Deliberately not a `release/*` pattern: naming conventions differ per
-  // repository, and "landed somewhere that is not the default branch" is the
-  // fact worth recording.
-  const sideRefs = git(dir, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags"])
-    .split("\n").filter((r) => r && !r.startsWith("refs/remotes/pr/") && git(dir, ["rev-parse", r]).trim() !== head);
 
   const landed = Object.values(items).filter((i) => i.repo === name && i.kind === "pr" && i.state === "landed");
   const byItem = new Map<Item, BranchRecord>();
@@ -154,8 +147,8 @@ for (const { name, url } of repos) {
     if (b.dest === "main") b.landing = traceLanding(dir, b, byMerge);
     else if (via.has(b.merge)) { b.dest = "component"; b.via = via.get(b.merge)!; }
     else {
-      const ref = sideRefs.find((r) => isAncestor(dir, b.merge, r));
-      if (ref) { b.dest = "sidebranch"; b.via = ref.replace(/^refs\/(heads|tags)\//, ""); }
+      const ref = sideRef(dir, b.merge, head);
+      if (ref) { b.dest = "sidebranch"; b.via = ref; }
     }
   }
 
