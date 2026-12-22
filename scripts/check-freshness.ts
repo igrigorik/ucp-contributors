@@ -7,9 +7,20 @@ export function assertFresh(finishedAt: unknown, now = Date.now()): void {
   if (now - collected >= 48 * 3_600_000) throw new Error(`refresh overdue; last acquisition: ${finishedAt}`);
 }
 
+export function summaryUrl(site: string | undefined): URL {
+  if (!site) throw new Error("usage: bun scripts/check-freshness.ts <site-url>");
+  const base = new URL(site);
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+    throw new Error("expected an HTTP(S) site base URL without credentials, query or fragment");
+  }
+  // Without the trailing slash, URL resolution discards the project directory.
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+  return new URL("data/summary.json", base);
+}
+
 if (import.meta.main) {
   try {
-    const response = await fetch("https://igrigorik.github.io/ucp-contributors/data/summary.json", {
+    const response = await fetch(summaryUrl(process.argv[2]), {
       cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`published summary: HTTP ${response.status}`);

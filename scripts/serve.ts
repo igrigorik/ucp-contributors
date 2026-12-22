@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Local preview. Static file server over site/ — nothing to build.
 import { p } from "./lib/data.ts";
+import { siteIndex } from "./lib/site-index.ts";
 
 const root = p("site");
 const wanted = Number(process.env.PORT ?? 8080);
@@ -8,7 +9,12 @@ const wanted = Number(process.env.PORT ?? 8080);
 const handler = {
   async fetch(req: Request) {
     const path = new URL(req.url).pathname;
-    const file = Bun.file(root + (path === "/" ? "/index.html" : path));
+    if (path === "/" || path === "/index.html") {
+      return new Response(siteIndex(await Bun.file(p("site", "index.html")).text(), process.env), {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+    const file = Bun.file(root + path);
     return (await file.exists())
       ? new Response(file, { headers: { "cache-control": "no-store" } })
       : new Response("not found", { status: 404 });

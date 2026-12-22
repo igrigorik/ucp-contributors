@@ -8,10 +8,11 @@
 // recognize, so a new public file is a deliberate edit here, not an accident.
 //
 //   bun run scripts/stage-site.ts [src=site] [dest=_site]
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
+import { siteIndex } from "./lib/site-index.ts";
 
-/** Top-level asset types the static site serves. No build step, so source is the asset. */
+/** Top-level asset types the static site serves. */
 export const ASSET_EXTENSIONS = new Set([".html", ".js", ".css", ".svg"]);
 /** Never published; skipped silently. Anything else unrecognized is an error. */
 export const isExcluded = (name: string) => name.endsWith(".test.ts") || name === ".DS_Store";
@@ -28,7 +29,7 @@ const regularFile = (path: string, rel: string) => {
   if (!st.isFile()) throw new Error(`stage: ${rel} is not a regular file (symlinks and devices are refused)`);
 };
 
-export function stageSite(src: string, dest: string): StageResult {
+export function stageSite(src: string, dest: string, env: NodeJS.ProcessEnv = process.env): StageResult {
   src = resolve(src);
   dest = resolve(dest);
   if (dest === src || dest.startsWith(src + "/") || src.startsWith(dest + "/")) {
@@ -64,10 +65,12 @@ export function stageSite(src: string, dest: string): StageResult {
   if (missing.length) throw new Error(`stage: missing ${missing.join(", ")}; run derive first`);
 
   // Validate everything before touching dest, so a refused stage leaves nothing half-written.
+  const index = siteIndex(readFileSync(join(src, "index.html"), "utf8"), env);
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(join(dest, "data"), { recursive: true });
   for (const rel of plan) {
-    copyFileSync(join(src, rel), join(dest, rel));
+    if (rel === "index.html") writeFileSync(join(dest, rel), index);
+    else copyFileSync(join(src, rel), join(dest, rel));
     copied.push(rel);
   }
   return { copied, skipped };

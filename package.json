@@ -4,10 +4,6 @@
   "type": "module",
   "description": "Contribution stats for the Universal Commerce Protocol repositories.",
   "license": "Apache-2.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/igrigorik/ucp-contributors.git"
-  },
   "packageManager": "bun@1.4.0",
   "engines": {
     "bun": "1.4.0"

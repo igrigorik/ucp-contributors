@@ -77,7 +77,7 @@ tests/check-pr.sh  # git-only build, verify, and stage against local fixture rep
 | `bun run derive && bun run verify` | Rebuild and check the views after editing curated data, using an existing valid acquisition. |
 | `bun run audit` | Print identity and affiliation suggestions for review; never edit records. |
 | `bun run serve` | Preview `site/` on port 8080 or the next free port; override with `PORT=`. |
-| `bun run stage` | Copy approved assets and generated JSON into `_site/`, excluding tests and unexpected files. |
+| `bun run stage` | Resolve repository links and copy approved assets and generated JSON into `_site/`, excluding tests and unexpected files. |
 
 Standalone `pull:*` commands are development tools, not complete acquisitions. Changes to raw files invalidate their previous hashes; run `acquire` before deriving from changed inputs.
 
@@ -85,9 +85,11 @@ Standalone `pull:*` commands are development tools, not complete acquisitions. C
 
 The [deployment workflow](../.github/workflows/deploy.yml) runs on pushes to `main`, daily at 06:17 UTC, and on demand. Set GitHub Pages to use **GitHub Actions** as its source. The job runs checks and the full build, then uploads `_site/`. A failure stops publication; it does not fall back to a partial or git-only site.
 
+Staging uses `GITHUB_SERVER_URL` and `GITHUB_REPOSITORY` from Actions. Architecture links point to the deployed `GITHUB_SHA`; correction and governance links follow the default branch. For `bun run serve` or `bun run stage` outside Actions, set `GITHUB_REPOSITORY=owner/repo` to show repository links (defaults: github.com and HEAD). Without it, the local guide still works and external footer links are omitted.
+
 The [PR workflow](../.github/workflows/pr.yml) tests against fixtures; deployment tests live upstream compatibility. If a refresh fails, inspect the failed Actions run and re-run deployment after correcting the cause. To pick up a CI fix on an older PR, update the PR branch from `main` rather than re-running its old workflow revision.
 
-For an independent monitor, run `bun scripts/check-freshness.ts` from another scheduler and alert on nonzero exit. It checks the published `acquisition.finishedAt` (not the latest commit date or build time), and fails if the snapshot is at least 48 hours old or cannot be verified. This also detects a stopped cron or an unreadable site. GitHub may disable schedules after 60 days without repository activity; a watchdog in the same repo cannot reliably detect that.
+For an independent monitor, set `SITE_URL` in another scheduler to the site root reported by the Pages deployment (`page_url`), including any project path. Update it after a move or domain change. Run `bun scripts/check-freshness.ts "$SITE_URL"` and alert on nonzero exit. It checks the published `acquisition.finishedAt` (not the latest commit date or build time), and fails if the snapshot is at least 48 hours old or cannot be verified. This also detects a stopped cron or an unreadable site. GitHub may disable schedules after 60 days without repository activity; a watchdog in the same repo cannot reliably detect that.
 
 ## Governance corrections
 

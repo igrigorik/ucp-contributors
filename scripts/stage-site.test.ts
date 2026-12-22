@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REQUIRED_ASSETS, REQUIRED_DATA, stageSite } from "./stage-site.ts";
@@ -16,6 +16,7 @@ beforeEach(() => {
   dest = join(dir, "_site");
   mkdirSync(join(src, "data"), { recursive: true });
   for (const f of REQUIRED_ASSETS) put(f);
+  put("index.html", readFileSync(new URL("../site/index.html", import.meta.url), "utf8"));
   for (const f of REQUIRED_DATA) put(`data/${f}`, "{}");
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -24,6 +25,48 @@ const staged = () => [
   ...readdirSync(dest).filter((f) => f !== "data"),
   ...readdirSync(join(dest, "data")).map((f) => `data/${f}`),
 ].sort();
+
+const index = (dir: string) => readFileSync(join(dir, "index.html"), "utf8");
+const actions = {
+  GITHUB_ACTIONS: "true", GITHUB_SERVER_URL: "https://code.example.org/",
+  GITHUB_REPOSITORY: "new-owner/renamed.repo", GITHUB_SHA: "abcde".repeat(8),
+};
+
+test("stage binds source links to the building repository, independently of the Pages host", () => {
+  const original = index(src);
+  stageSite(src, dest, actions);
+  const base = "https://code.example.org/new-owner/renamed.repo";
+  expect(index(dest).match(/href="https:.*?"/g)).toEqual([
+    `href="${base}"`,
+    `href="${base}/blob/${actions.GITHUB_SHA}/docs/README.md"`,
+    `href="${base}/blob/HEAD/docs/CONTRIBUTING.md"`,
+    `href="${base}/blob/HEAD/docs/GOVERNANCE.md"`,
+  ]);
+  expect(index(dest)).toContain('href="#/how-we-count?section=overview"');
+  expect(index(src)).toBe(original);
+
+  stageSite(src, dest, { GITHUB_REPOSITORY: "fork/dashboard" });
+  expect(index(dest)).toContain('href="https://github.com/fork/dashboard/blob/HEAD/docs/README.md"');
+  expect(index(dest)).not.toContain(base);
+  stageSite(src, dest, {});
+  expect(index(dest)).toBe(original);
+  expect(index(dest)).not.toContain('href="https:');
+});
+
+test("reject invalid publishing metadata before replacing the previous site", () => {
+  stageSite(src, dest, actions);
+  const previous = index(dest);
+  for (const invalid of [
+    { GITHUB_REPOSITORY: "" }, { GITHUB_REPOSITORY: "org/.." }, { GITHUB_REPOSITORY: 'org/bad"' },
+    { GITHUB_SHA: undefined }, { GITHUB_SHA: "main" },
+    { GITHUB_SERVER_URL: "https://user@code.example.org" }, { GITHUB_SERVER_URL: 'https://bad"host' },
+  ]) {
+    expect(() => stageSite(src, dest, { ...actions, ...invalid })).toThrow(/GitHub Actions|GITHUB_/);
+  }
+  put("index.html", "<footer></footer>");
+  expect(() => stageSite(src, dest, actions)).toThrow(/marker/);
+  expect(index(dest)).toBe(previous);
+});
 
 test("a missing imported module blocks publication", () => {
   rmSync(join(src, "labels.js"));
