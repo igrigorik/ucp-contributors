@@ -5,39 +5,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { ensureDir, loadRepos, p } from "./lib/data.ts";
 import { git as measure } from "./lib/branchgit.ts";
-import { parseLog } from "./lib/gitlog.ts";
+import { LOG_ARGS, parseLog } from "./lib/gitlog.ts";
 import type { Commit } from "./lib/types.ts";
 
 const git = (args: string[], cwd?: string) =>
   execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
-// A single log pass yields authorship and churn together. `C\t` prefixes the
-// commit header so numstat rows (which have no prefix) parse unambiguously.
-// --no-merges: merge commits aren't authorship. Squash-merges are ordinary
-// commits, so merged-PR authorship is still captured.
-//
-// This is the volume baseline, not the PR editor ledger. Pull-branches
-// attaches the editors; the declarations in the message remain separate.
-//
-// Record separator is NUL and field separator SOH: the commit body is
-// multi-line and contains tabs, so the previous tab-delimited single-line
-// format could not carry it.
-const LOG_ARGS = [
-  "log", "--no-ext-diff", "--no-textconv",
-  "--no-merges",
-  "--format=%x00%H%x01%aE%x01%aN%x01%aI%x01%B%x01",
-  "--numstat",
-];
-
-/**
- * `Co-authored-by: Name <email>` trailers, which is how a squash merge preserves
- * everyone who committed to the branch. Without this, a pull request with four
- * contributors credits exactly one — the squash author.
- *
- * Bots are kept rather than filtered: `derive` already resolves them to the
- * `bot` pseudo-org and excludes them from human coverage, and deciding what
- * counts as a bot is a judgment that belongs there, not here.
- */
+// One log pass measures volume. Pull-branches traces the editors separately.
 const repos = loadRepos();
 ensureDir(p("raw/repos"));
 const all: Commit[] = [];

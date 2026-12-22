@@ -100,8 +100,22 @@ test("only a public GitHub https URL may be fetched from", () => {
   expect(() => fetchCommit(mirror, origin, work)).toThrow(/not a public GitHub https URL/);
 });
 
-test("a branch header containing SOH fails closed instead of shifting fields", () => {
-  expect(() => branchCommits(mirror, 9, base)).toThrow(/SOH framing error.*expected 4 header fields, got 5/);
+test("NUL framing preserves control characters in identities", () => {
+  expect(branchCommits(mirror, 9, base)[0]!.name).toBe("Bad\x01Name");
+});
+
+test("read literal paths and rename destinations, including empty commits", () => {
+  const dir = join(root, "literal");
+  sh(root, "clone", "-q", "--branch", "feature", origin, dir);
+  const path = "literal\t{old => new}\nfile";
+  sh(dir, "mv", "f.md", path);
+  const renamed = commit(dir, "rename");
+  commit(dir, "empty");
+  sh(dir, "mv", path, "versioning.md");
+  const tip = commit(dir, "move again");
+  const commits = branchCommits(dir, 10, base, tip);
+  expect(commits.map((c) => c.files)).toEqual([[[0, 0, "versioning.md"]], [], [[0, 0, path]], [[2, 0, "f.md"]]]);
+  expect(commits[2]!.sha).toBe(renamed);
 });
 
 test("a branch walk with no head ref or no base fails instead of measuring zero", () => {

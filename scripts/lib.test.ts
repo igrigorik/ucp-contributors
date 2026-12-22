@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { orgAt, validateSpans, UNKNOWN } from "./lib/affiliation.ts";
-import { attribute, destPath, isGenerated, validateBranches } from "./lib/branches.ts";
+import { attribute, isGenerated, validateBranches } from "./lib/branches.ts";
 import { assertNoDuplicateKeys, validateRepos } from "./lib/data.ts";
 import { firstReviews } from "./lib/events.ts";
 import { heartbeat, quantile, stat } from "./lib/heartbeat.ts";
@@ -262,12 +262,12 @@ test("`unknown` cannot be hand-assigned as an org", () => {
 
 // ---------------------------------------------------------------------------
 // git log parsing. These turn an untyped text format into every number the
-// site publishes, and the format is chosen (NUL/SOH) precisely because commit
+// site publishes, and the format is chosen (NUL) precisely because commit
 // bodies contain newlines and tabs.
 // ---------------------------------------------------------------------------
 
 const rec = (email: string, iso: string, body: string, stats = "") =>
-  `\x00sha1234567890\x01${email}\x01Name\x01${iso}\x01${body}\x01${stats}`;
+  ["", "a".repeat(40), email, "Name", iso, body, ""].join("\0") + (stats ? "\n" + stats + "\0" : "");
 
 test("a co-authored-by trailer is found in a multi-line body", () => {
   expect(coauthors("Fix the thing\n\nDetail line.\n\nCo-authored-by: Grace Hopper <grace@example.com>\n"))
@@ -384,9 +384,16 @@ test("unresolved accounts dedup by normalized address and stay distinct from eac
   expect(pids("U@x.com", ["u@x.com"])).toEqual([]); // unresolved author naming themself
 });
 
-test("SOH in a commit field fails closed instead of shifting framing", () => {
-  expect(() => parseLog("acme", rec("a@b.com", "2026-01-01T00:00:00Z", "subject\x01private body")))
-    .toThrow(/SOH framing error.*expected 6 fields, got 7/);
+test("NUL framing preserves SOH and empty bodies across consecutive commits", () => {
+  const row = (body: string) => rec("a@b.com", "2026-01-01T00:00:00Z", body);
+  expect(parseLog("acme", row("") + row("subject\x01text")).map((c) => c.subject)).toEqual(["", "subject\x01text"]);
+});
+
+test("truncated records and invalid counts never become plausible zeros", () => {
+  const header = rec("a@b.com", "2026-01-01T00:00:00Z", "subject");
+  for (const tail of ["1\t2\tf", "1\t-\tf\0", "x\t2\tf\0", "1\t2\t\0old\0", "\0incomplete\0"]) {
+    expect(() => parseLog("acme", header + tail)).toThrow();
+  }
 });
 
 test("a commit body containing newlines and tabs does not break record parsing", () => {
@@ -399,7 +406,7 @@ test("a commit body containing newlines and tabs does not break record parsing",
 test("binary files count as touched but contribute no churn", () => {
   // git reports "-" for both counts on a binary file; parseInt gives NaN, and a
   // single NaN would poison every sum downstream.
-  const commits = parseLog("acme", rec("a@b.com", "2026-01-01T00:00:00Z", "x", "-\t-\tlogo.png\n4\t2\tsrc.ts"));
+  const commits = parseLog("acme", rec("a@b.com", "2026-01-01T00:00:00Z", "x", "-\t-\tlogo.png\x004\t2\tsrc.ts"));
   expect(commits[0]!.files).toBe(2);
   expect(commits[0]!.added).toBe(4);
   expect(commits[0]!.deleted).toBe(2);
@@ -870,27 +877,6 @@ test("an organization that receives review without giving any still gets a row",
 });
 
 // ── branch attribution ──────────────────────────────────────────────────────
-// Shapes below are copied from the corpus, not invented: the rename forms are
-// real `git log --numstat` rows from ucp's default branch.
-
-test("a rename with a braced middle segment resolves to the destination path", () => {
-  // The reason this parse exists: with --no-renames a moved file counts as a
-  // whole-file delete plus a whole-file add, which nearly doubled one author's
-  // measured work on a pull request whose entire point was moving files.
-  expect(destPath("docs/specification/payment/{ => extensions}/actions/three-ds-challenge.md"))
-    .toBe("docs/specification/payment/extensions/actions/three-ds-challenge.md");
-  expect(destPath("docs/specification/{ => payment/extensions}/ap2-mandates.md"))
-    .toBe("docs/specification/payment/extensions/ap2-mandates.md");
-});
-
-test("a rename with no braces, and a path that merely contains an arrow", () => {
-  expect(destPath("old/a.md => new/b.md")).toBe("new/b.md");
-  // A brace that is not a rename marker must not be treated as one, or the path
-  // is silently truncated and every file under it lands in the wrong surface.
-  expect(destPath("docs/{weird}/name.md")).toBe("docs/{weird}/name.md");
-  expect(destPath("plain/path.md")).toBe("plain/path.md");
-});
-
 test("generated output is excluded, hand-written neighbours are not", () => {
   expect(isGenerated("src/ucp_sdk/models/schemas/common/identity_linking.py")).toBe(true);
   expect(isGenerated("uv.lock")).toBe(true);

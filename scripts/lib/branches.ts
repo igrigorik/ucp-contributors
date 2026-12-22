@@ -3,30 +3,6 @@ import type {
 } from "./types.ts";
 
 /**
- * Resolve the destination path from a `git log --numstat` row.
- *
- * Rename detection is left ON deliberately. With `--no-renames` a moved file is
- * reported as a whole-file delete plus a whole-file add: ucp#589, which moves
- * `retail_location.json` out of `shopping/`, measured 6,305 lines of work for
- * its author that way and 3,225 with renames detected. Nearly half the number
- * was file paths changing.
- *
- * The cost is this parse. Git compresses a rename into a common prefix and
- * suffix: `docs/specification/payment/{ => extensions}/actions/three-ds.md`
- * means `docs/specification/payment/actions/three-ds.md` became
- * `docs/specification/payment/extensions/actions/three-ds.md`. Without braces
- * the row is a plain `old => new`.
- */
-export function destPath(raw: string): string {
-  const arrow = raw.indexOf(" => ");
-  if (arrow === -1) return raw;
-  const open = raw.indexOf("{");
-  const close = raw.indexOf("}", open + 1);
-  if (open === -1 || close === -1 || open > arrow || close < arrow) return raw.slice(arrow + 4);
-  return raw.slice(0, open) + raw.slice(arrow + 4, close) + raw.slice(close + 1);
-}
-
-/**
  * Machine-written files, excluded from branch activity only.
  *
  * Detection is by path. Reading content markers would be more precise, but the

@@ -10,7 +10,7 @@
 // because a broken mirror that reads as "absent" is how a walk silently records
 // zero lines for work that exists.
 import { execFileSync, spawnSync } from "node:child_process";
-import { destPath } from "./branches.ts";
+import { LOG_ARGS, logEntries } from "./gitlog.ts";
 import type { BranchCommit } from "./types.ts";
 
 const MAX_BUFFER = 512 * 1024 * 1024;
@@ -118,8 +118,6 @@ export function patchIds(dir: string, revs: string[]): Map<string, string> {
   return byCommit;
 }
 
-const LOG_FORMAT = "%x00%H%x01%aE%x01%aN%x01%aI";
-
 /**
  * One `git log` call per pull request; the numstat rows follow each header.
  *
@@ -131,27 +129,8 @@ const LOG_FORMAT = "%x00%H%x01%aE%x01%aN%x01%aI";
  */
 export function branchCommits(dir: string, number: number, base: string, ref = prRef(number)): BranchCommit[] {
   if (!hasRef(dir, ref)) throw new Error(`#${number}: head ref ${ref} is missing in ${dir}, so its branch cannot be walked`);
-  const out = git(dir, ["log", "--no-ext-diff", "--no-textconv", "--no-merges", `--format=${LOG_FORMAT}`, "--numstat", ref, "--not", base]);
   const commits: BranchCommit[] = [];
-  for (const chunk of out.split("\0")) {
-    if (!chunk.trim()) continue;
-    const nl = chunk.indexOf("\n");
-    const header = nl === -1 ? chunk : chunk.slice(0, nl);
-    const fields = header.split("\x01");
-    if (fields.length !== 4) {
-      throw new Error(`#${number}: branch git log SOH framing error: expected 4 header fields, got ${fields.length}`);
-    }
-    const [sha, email, name, at] = fields;
-    if (!sha) continue;
-    const files: BranchCommit["files"] = [];
-    for (const line of (nl === -1 ? "" : chunk.slice(nl + 1)).split("\n")) {
-      const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
-      if (!m) continue;
-      // A binary file has no line counts. Recording null keeps "not measurable"
-      // distinct from "measured as zero".
-      files.push([m[1] === "-" ? null : Number(m[1]), m[2] === "-" ? null : Number(m[2]), destPath(m[3]!)]);
-    }
-    commits.push({ sha: sha!, email: (email ?? "").toLowerCase(), name: name ?? "", at: at ?? "", files });
-  }
+  const out = git(dir, [...LOG_ARGS, ref, "--not", base]);
+  for (const { body, ...commit } of logEntries(out)) commits.push(commit);
   return commits;
 }

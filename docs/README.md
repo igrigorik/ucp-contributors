@@ -103,7 +103,7 @@ The system has **two measurement planes**. Keeping them separate is the central 
 [`pull.ts`](../scripts/pull.ts) maintains bare mirrors and runs:
 
 ```sh
-git log --no-merges --numstat …
+git log --no-merges --numstat -z …
 ```
 
 With no revision argument, this starts at the mirror's local `HEAD`. Non-merge commits reachable from it supply the dashboard's aggregate commits, added/deleted lines, and file touches. A squash commit is an ordinary single-parent commit and counts once. Merge commits are excluded; pushes that remain only on PR branches do not enter these totals.
@@ -125,7 +125,7 @@ For every landed PR:
 5. Walk non-merge commits reachable from the PR head but not from that parent:
 
    ```sh
-   git log --no-merges refs/remotes/pr/<n> --not <base> --numstat …
+   git log --no-merges refs/remotes/pr/<n> --not <base> --numstat -z …
    ```
 
 Missing heads, unreadable parents, or failed git commands abort the walk rather than produce a measured empty branch. The code does not assert that the current PR head descends from `base`; rewritten heads can change the reconstructed range.
@@ -191,7 +191,7 @@ This is a **patch-and-position heuristic**, not a timestamp or ancestry proof. O
 
 For non-replay commits, [`attribute`](../scripts/lib/branches.ts) increments author commit counts and sums text changes after resolving rename paths:
 
-- Rename detection stays enabled; the generated-file test uses the destination path, including Git's brace-compressed rename notation.
+- Rename detection stays enabled; the generated-file test uses the destination path, read directly from the two NUL-delimited paths on a rename.
 - Generated paths contribute no branch lines. The patterns cover lockfiles, generated/build/vendor directories, known generated SDK schemas, protobuf/minified output, snapshots, and spelling metadata; `GENERATED` in the source is the exact rule set.
 - Binary files retain null line counts in raw branch records. No text-line measurement is invented for them.
 - A commit containing only generated files still counts as a branch commit, with zero eligible text lines.

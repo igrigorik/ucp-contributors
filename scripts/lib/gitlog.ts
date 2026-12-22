@@ -5,7 +5,7 @@
 // function would run a network fetch. Parsers are the part most worth testing —
 // they turn an untyped text format into every downstream number — so they need
 // to be importable without side effects.
-import type { Commit } from "./types.ts";
+import type { BranchCommit, Commit } from "./types.ts";
 
 /**
  * `Co-authored-by: Name <email>` declarations.
@@ -54,50 +54,54 @@ export function coauthors(body: string): string[] {
   return [...found];
 }
 
-/**
- * Flatten one repository's `git log` output into commits.
- *
- * The record separator is NUL and the field separator is SOH. Git forbids NUL,
- * but SOH can occur in metadata; exact field-count validation therefore makes
- * that case fail closed instead of shifting fields into plausible wrong data.
- */
+// An empty field starts each commit. Git terminates the header and each
+// numstat entry with NUL (-z). Only the first stat has a leading newline.
+// Fixed header arity lets the body contain tabs, newlines, SOH or nothing.
+export const LOG_ARGS = [
+  "log", "--no-ext-diff", "--no-textconv", "--no-merges", "--numstat", "-z",
+  "--format=%x00%H%x00%aE%x00%aN%x00%aI%x00%B",
+];
+
+export function* logEntries(out: string): Generator<BranchCommit & { body: string }> {
+  const fields = out.split("\0");
+  if (fields.pop() !== "") throw new Error("Truncated git log: expected final NUL");
+  let i = 0;
+  while (i < fields.length) {
+    if (fields[i++] !== "" || i + 5 > fields.length) throw new Error("Malformed git log header");
+    const sha = fields[i++]!, email = fields[i++]!, name = fields[i++]!, at = fields[i++]!, body = fields[i++]!;
+    if (!/^[0-9a-f]{40}$/.test(sha) || !at) throw new Error("Malformed git log commit");
+    const files: BranchCommit["files"] = [];
+    while (i < fields.length && fields[i] !== "") {
+      const stat = /^\n?(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[i++]!);
+      if (!stat || (stat[1] === "-") !== (stat[2] === "-")) throw new Error(`Bad numstat in ${sha}`);
+      // With -z, a rename is counts + empty path + literal old and new
+      // paths. Parsing Git's display form gave docs//versioning.md on #183.
+      let path = stat[3]!;
+      if (!path) {
+        if (!fields[i++] || !fields[i]) throw new Error(`Truncated rename in ${sha}`);
+        path = fields[i++]!;
+      }
+      files.push(stat[1] === "-" ? [null, null, path] : [Number(stat[1]), Number(stat[2]), path]);
+    }
+    yield { sha, email: email.toLowerCase(), name, at, body, files };
+  }
+}
+
+/** Keep only aggregate volume and credit evidence on the default branch. */
 export function parseLog(repo: string, out: string): Commit[] {
   const commits: Commit[] = [];
-
-  // Each record: <header fields>\x01<numstat lines>. slice(1) drops the empty
-  // leading field produced by the format's own leading NUL.
-  for (const record of out.split("\x00").slice(1)) {
-    const fields = record.split("\x01");
-    if (fields.length !== 6) {
-      throw new Error(`git log SOH framing error in ${repo}: expected 6 fields, got ${fields.length}`);
+  for (const { sha, email, name, at, body, files } of logEntries(out)) {
+    const co = coauthors(body);
+    let added = 0, deleted = 0;
+    for (const [a, d] of files) {
+      added += a ?? 0;
+      deleted += d ?? 0;
     }
-    const [sha, email, name, iso, body, stats = ""] = fields;
-    const co = coauthors(body ?? "");
-    const cur: Commit = {
-      repo,
-      sha: sha!.slice(0, 12),
-      email: (email ?? "").toLowerCase(),
-      name: name ?? "",
-      date: (iso ?? "").slice(0, 10),
-      subject: subject(body ?? ""),
-      added: 0,
-      deleted: 0,
-      files: 0,
-      // Omitted rather than an empty array so the raw file stays small and the
-      // absence of co-authorship is absence, not an empty measurement.
+    commits.push({
+      repo, sha: sha.slice(0, 12), email, name, date: at.slice(0, 10),
+      subject: subject(body), added, deleted, files: files.length,
       ...(co.length ? { coauthors: co } : {}),
-    };
-    for (const line of stats.split("\n")) {
-      if (!line.trim()) continue;
-      // "added<TAB>deleted<TAB>path". Binary files report "-" for both counts,
-      // which parses to NaN, so `|| 0` keeps the file counted while its churn
-      // contributes nothing. A NaN here would poison every sum downstream.
-      const [a, d] = line.split("\t");
-      cur.files += 1;
-      cur.added += Number.parseInt(a ?? "0", 10) || 0;
-      cur.deleted += Number.parseInt(d ?? "0", 10) || 0;
-    }
-    commits.push(cur);
+    });
   }
   return commits;
 }
