@@ -264,6 +264,8 @@ export type AvailableBranch = {
 export type LineSource = {
   /** PRs traversed, outermost first (excluding the landing). */
   via: number[];
+  /** Other proven paths to that same source, not additional edits. */
+  alternatives?: number[][];
   /** Original non-replay branch commit, or an explicit gap. */
   source: string | null;
   added: number;

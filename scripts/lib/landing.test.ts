@@ -213,6 +213,89 @@ history("a nested merge cannot choose between independent authors of identical t
   }
 });
 
+// Construct a resolved merge with precise parent order and result tree.
+function joinHistory(content: string, ...parents: string[]) {
+  writeFileSync(join(dir, "text"), content);
+  run("add", "text");
+  const tree = run("write-tree");
+  run("restore", "--source=HEAD", "--staged", "--worktree", "text");
+  return run("commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-m", "join");
+}
+
+history("an original and its squash agree only after expansion; both paths witness one edit", () => {
+  const base = commit("Base", "old\nkeep\n");
+  const text = "new\nkeep\n";
+  const writer = commit("Writer", text);
+  const child = squash(2, base, writer, text);
+  child.dest = "component";
+  child.via = 1;
+  for (const pair of [[writer, child.merge], [child.merge, writer]]) {
+    const outer = squash(1, base, joinHistory(text, ...pair), text);
+    outer.landing = traceLanding(dir, outer, rows);
+    expect(outer.landing.sources).toEqual([{ via: [], alternatives: [[2]], source: writer, added: 1, deleted: 1 }]);
+    const c: Commit = { repo: outer.repo, sha: outer.merge.slice(0, 12), added: 1, deleted: 1, files: 1,
+      date: "2026-12-01", email: "opener@example.invalid", name: "Opener", subject: "squash" };
+    const credit = () => receipts([c], [outer, child], (email) => email).get(c)!.receipt;
+    expect(credit().writers).toEqual([["writer@example.invalid", 1, 1]]);
+    expect(credit().components).toEqual([2]);
+    outer.landing.sources[0]!.alternatives = [[3]];
+    expect(credit).toThrow("invalid source path");
+    outer.landing.sources[0]!.alternatives = [[]];
+    expect(credit).toThrow("invalid alternative");
+    child.commits[0]!.replay = true;
+    expect(traceLanding(dir, outer, rows).sources).toEqual([{ via: [], source: null, added: 1, deleted: 1 }]);
+    delete child.commits[0]!.replay;
+  }
+});
+
+history("only the disputed coordinates collect multiple routes, even through a second squash", () => {
+  const base = commit("Base", "old\nkeep\n");
+  const text = "new\nkeep\n";
+  const writer = commit("Writer", text);
+  const inner = squash(3, base, writer, text);
+  const middle = squash(2, base, inner.merge, text);
+  run("checkout", "-q", "--detach", writer);
+  const updated = text + "after\n";
+  const later = commit("Later", updated);
+  const outer = squash(1, base, joinHistory(updated, later, inner.merge, middle.merge), updated);
+  const { sources } = traceLanding(dir, outer, rows);
+  expect(sources).toHaveLength(2);
+  expect(sources).toContainEqual({ via: [], source: later, added: 1, deleted: 0 });
+  expect(sources).toContainEqual({ via: [], alternatives: [[3], [2, 3]], source: writer, added: 1, deleted: 1 });
+});
+
+history("a third independent edit by the same person vetoes two agreeing histories", () => {
+  const base = commit("Base", "old\n");
+  const writer = commit("Writer", "new\n");
+  const child = squash(2, base, writer, "new\n");
+  run("checkout", "-q", "--detach", base);
+  commit("Other", "old\n");
+  const other = commit("Writer", "new\n");
+  const outer = squash(1, base, joinHistory("new\n", writer, child.merge, other), "new\n");
+  expect(traceLanding(dir, outer, rows).sources).toEqual([{ via: [], source: null, added: 1, deleted: 1 }]);
+});
+
+history("different original lines in the same file and SHA do not agree", () => {
+  const base = commit("Base", "");
+  const writer = commit("Writer", "a\nsame\nb\nc\nsame\nd\n");
+  const left = commit("Left", "a\nsame\nb\n");
+  run("checkout", "-q", "--detach", writer);
+  const right = commit("Right", "c\nsame\nd\n");
+  const child = squash(2, base, right, "c\nsame\nd\n");
+  expect(run("blame", "-L2,2", "--porcelain", left, "--", "text")).toStartWith(writer + " 2 ");
+  expect(run("blame", "-L2,2", "--porcelain", right, "--", "text")).toStartWith(writer + " 5 ");
+  const outer = squash(1, base, joinHistory("same\n", left, child.merge), "same\n");
+  expect(traceLanding(dir, outer, rows).sources).toEqual([{ via: [], source: null, added: 1, deleted: 0 }]);
+});
+
+history("squash drift cannot prove equivalence even if a disputed line itself matches", () => {
+  const base = commit("Base", "old\n");
+  const writer = commit("Writer", "new\n");
+  const child = squash(2, base, writer, "new\nextra\n");
+  const outer = squash(1, base, joinHistory("new\n", writer, child.merge), "new\n");
+  expect(traceLanding(dir, outer, rows).sources).toEqual([{ via: [], source: null, added: 1, deleted: 1 }]);
+});
+
 history("two parents inheriting the same deletion are not two removers", () => {
   const base = commit("Original", "old\n");
   const editor = commit("Editor", "");

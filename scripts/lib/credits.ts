@@ -47,24 +47,35 @@ export function receipts(commits: Commit[], records: BranchRecord[], person: (em
           throw new Error(`${key}: invalid source counts`);
         }
         addLines(total, s);
-        let branch = b;
-        const seen = new Set([b.number]);
-        for (const number of s.via) {
-          const child = byNumber.get(number);
-          if (!child || seen.has(number) || !branch.commits.some((c) => c.sha === child.merge && !c.replay)) {
-            throw new Error(`${key}: invalid source path via #${number}`);
+        const routes = [s.via, ...(s.alternatives ?? [])];
+        if (s.alternatives && (!s.source || !s.alternatives.length ||
+            new Set(routes.map((r) => r.join(","))).size !== routes.length)) {
+          throw new Error(`${key}: invalid alternative source paths`);
+        }
+        let email: string | undefined;
+        for (const route of routes) {
+          let branch = b;
+          const seen = new Set([b.number]);
+          for (const number of route) {
+            const child = byNumber.get(number);
+            if (!child || seen.has(number) || !branch.commits.some((c) => c.sha === child.merge && !c.replay)) {
+              throw new Error(`${key}: invalid source path via #${number}`);
+            }
+            seen.add(number);
+            components.add(number);
+            branch = child;
           }
-          seen.add(number);
-          components.add(number);
-          branch = child;
+          if (s.source === null) continue;
+          const source = branch.commits.find((c) => c.sha === s.source && !c.replay);
+          if (!source) throw new Error(`${key}: source is not an eligible branch commit`);
+          if (source.sha !== branch.merge && squashes.has(source.sha)) {
+            throw new Error(`${key}: source stops at a nested squash`);
+          }
+          if (email !== undefined && email !== source.email) throw new Error(`${key}: inconsistent source author`);
+          email = source.email;
         }
-        if (s.source === null) { addLines(unresolved, s); continue; }
-        const source = branch.commits.find((c) => c.sha === s.source && !c.replay);
-        if (!source) throw new Error(`${key}: source is not an eligible branch commit`);
-        if (source.sha !== branch.merge && squashes.has(source.sha)) {
-          throw new Error(`${key}: source stops at a nested squash`);
-        }
-        const pid = person(source.email);
+        if (email === undefined) { addLines(unresolved, s); continue; }
+        const pid = person(email);
         if (!pid) { addLines(unlinked, s); continue; }
         if (!writers.has(pid)) writers.set(pid, zeroLines());
         addLines(writers.get(pid)!, s);
