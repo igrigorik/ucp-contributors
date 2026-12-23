@@ -61,6 +61,7 @@
   ayatacommerce:{ name: "AyataCommerce", domains: ["ayatacommerce.com"] },
   bigcommerce:{ name: "BigCommerce" },
   blockydevs: { name: "BlockyDevs" },
+  carver:     { name: "Carver" },
   channable:  { name: "Channable" },
   criteo:     { name: "Criteo" },
   demandops:  { name: "DemandOps" },
